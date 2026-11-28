@@ -4,67 +4,22 @@ import { GraduationCap, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
-type Scoped = { id: string; tenant_id: string };
-type Course = Scoped & {
-  code: string; title: string; description: string; row_version: number; status: "active" | "archived";
-};
+import { Pagination, scoped, size, usePage, type Course, type Scoped } from "./training-workspace-data";
+import { TrainingSessions } from "./training-sessions";
+
 type Assignment = Scoped & {
   employee_name: string; course_code: string; course_title: string;
   status: "assigned" | "completed" | "cancelled"; assigned_on: string; due_on: string | null;
   completed_on: string | null; row_version: number;
 };
 type Employee = Scoped & { full_name: string; job_title: string };
-type Page<T> = { items: T[]; has_more: boolean };
-type Loaded<T> = { key: string; page?: Page<T>; error?: boolean };
-const size = 25;
 const statuses = { assigned: "Assigned", completed: "Completed", cancelled: "Cancelled" };
 const today = () => new Date().toISOString().slice(0, 10);
-
-async function scoped<T>(path: string, tenantId: string, signal: AbortSignal, options?: RequestInit): Promise<T> {
-  const result = await fetch(`/api/identity${path}`, { credentials: "include", cache: "no-store", ...options, signal });
-  if (!result.ok) throw result.status;
-  if (result.headers.get("X-Tenant-ID") !== tenantId) throw new Error("Unexpected company");
-  return result.json() as Promise<T>;
-}
-
-function usePage<T extends Scoped>(tenantId: string, path: string | null, revision: number) {
-  const [loaded, setLoaded] = useState<Loaded<T> | null>(null);
-  const key = `${tenantId}:${path}:${revision}`;
-  useEffect(() => {
-    if (!path) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function load(url: string) {
-      try {
-        const page = await scoped<Page<T>>(url, tenantId, signal);
-        if (!Array.isArray(page.items) || page.items.some(row => row.tenant_id !== tenantId)) {
-          throw new Error("Unexpected company");
-        }
-        if (!signal.aborted) setLoaded({ key, page });
-      } catch {
-        if (!signal.aborted) setLoaded({ key, error: true });
-      }
-    }
-    void load(path);
-    return () => controller.abort();
-  }, [key, path, tenantId]);
-  return path && loaded?.key === key ? loaded : null;
-}
-
-function Pagination({ offset, hasMore, pending, onChange }: {
-  offset: number; hasMore?: boolean; pending: boolean; onChange: (value: number) => void;
-}) {
-  if (!offset && !hasMore) return null;
-  return <nav className="cc-actions" aria-label="Result pages">
-    <button className="cc-secondary" type="button" disabled={pending || !offset} onClick={() => onChange(offset - size)}>Previous</button>
-    <button className="cc-secondary" type="button" disabled={pending || !hasMore || offset + size > 100000} onClick={() => onChange(offset + size)}>Next</button>
-  </nav>;
-}
 
 export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
   tenantId: string; company: string; initialEmployeeId?: string;
 }) {
-  const [view, setView] = useState<"courses" | "assignments">(initialEmployeeId ? "assignments" : "courses");
+  const [view, setView] = useState<"courses" | "sessions" | "assignments">(initialEmployeeId ? "assignments" : "courses");
   const [employeeFilter, setEmployeeFilter] = useState(initialEmployeeId);
   const [courseQuery, setCourseQuery] = useState({ search: "", includeArchived: false, offset: 0 });
   const [assignmentQuery, setAssignmentQuery] = useState({ status: "", offset: 0 });
@@ -199,12 +154,15 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
     <nav className="cc-actions" aria-label="Training views">
       <button className={view === "courses" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "courses"}
         type="button" disabled={pending} onClick={() => changeView("courses")}>Course catalog</button>
+      <button className={view === "sessions" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "sessions"}
+        type="button" disabled={pending} onClick={() => changeView("sessions")}>Sessions</button>
       <button className={view === "assignments" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "assignments"}
         type="button" disabled={pending} onClick={() => changeView("assignments")}>Assignments</button>
     </nav>
     {notice && <p className="cc-notice" role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
-    {!current && <RecordWorkspaceSkeleton label="Loading training records" />}
+    {view === "sessions" && <TrainingSessions tenantId={tenantId} />}
+    {view !== "sessions" && !current && <RecordWorkspaceSkeleton label="Loading training records" />}
     {current?.error && <div className="cc-card cc-form"><p role="alert">Training records could not be loaded.</p>
       <button type="button" className="cc-secondary" onClick={() => setRevision(value => value + 1)}>Retry</button>
     </div>}

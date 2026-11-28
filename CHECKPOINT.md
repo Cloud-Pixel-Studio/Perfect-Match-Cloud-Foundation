@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Sesiones y asistencia · 28 noviembre 2026
+- **Employee training → Sessions** permite programar, reprogramar y cancelar sesiones e inscribir a empleados activos con una asignación abierta del curso. La asistencia registra presente, ausente o excusado. El cierre conserva la lista y la bitácora, con finalización individual en **Assignments**.
+- `0067_training_sessions` aísla empresas en PostgreSQL, evita inscripciones duplicadas y exige marcar a todos los inscritos antes de cerrar. Pasaron 162 pruebas generales de API, 70 del conjunto con PostgreSQL, 379 unitarias web, nueve recorridos con API simulada, Axe a 375 px en ambos temas y compilación. Se verificó reversión sin sesiones y el veto al existir datos.
+- Respaldo de código `CP-TRAINING-SESSIONS-00-20261128T160354Z` cotejado. Respaldo sintético `CP-TRAINING-SESSIONS-DB-20261128T160354Z` restaurado sobre `0066`. Entrega en el PR #70. Pendientes evaluación de competencias, evidencias, avisos, delegación y validación en la demo.
+
 ## Catálogo y asignaciones de formación · 28 noviembre 2026
 - **Control de empresa → Employee training** permite gestionar el catálogo, asignar a empleados activos con fecha límite opcional y registrar la finalización o cancelación. **View training** en la ficha filtra por empleado. Las asignaciones conservan código y título originales, y las acciones quedan en bitácora con el actor.
 - `0066_employee_training` aplica aislamiento en PostgreSQL y permite repetir cursos tras cerrar la asignación anterior. Pasaron 162 pruebas generales de API, 68 del conjunto con PostgreSQL, 379 unitarias web, ocho recorridos con API simulada y compilación. Se verificó el flujo móvil a 375 px en ambos temas, la reversión sin datos de formación y el veto al existir registros.

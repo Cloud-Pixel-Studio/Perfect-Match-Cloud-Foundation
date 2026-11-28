@@ -17,7 +17,9 @@ from pmc_api.models import (
     EmployeeProfile,
     TrainingAssignment,
     TrainingAssignmentStatus,
+    TrainingAttendance,
     TrainingCourse,
+    TrainingSession,
 )
 from pmc_api.tenant_access import TenantAccess, require_selected_tenant_access
 
@@ -99,7 +101,9 @@ class TrainingPage[T: BaseModel](BaseModel):
     has_more: bool
 
 
-def _actor(db: Session, auth: Authenticated, tenant_id: UUID, response: Response) -> TenantAccess:
+def training_actor(
+    db: Session, auth: Authenticated, tenant_id: UUID, response: Response
+) -> TenantAccess:
     actor = require_selected_tenant_access(db, auth, tenant_id)
     if actor.role not in {"owner", "admin"}:
         raise HTTPException(403, "training administration requires owner or admin")
@@ -108,12 +112,15 @@ def _actor(db: Session, auth: Authenticated, tenant_id: UUID, response: Response
     return actor
 
 
-def _version(current: int, expected: int) -> None:
+def check_training_version(current: int, expected: int) -> None:
     if current != expected or current == 2147483647:
         raise HTTPException(409, "training record changed; reload and try again")
 
 
-def _audit_state(row: TrainingCourse | TrainingAssignment) -> dict[str, object]:
+type TrainingRecord = TrainingCourse | TrainingAssignment | TrainingSession | TrainingAttendance
+
+
+def training_audit_state(row: TrainingRecord) -> dict[str, object]:
     result: dict[str, object] = {"status": row.status, "row_version": row.row_version}
     if isinstance(row, TrainingAssignment):
         result.update(
@@ -122,13 +129,25 @@ def _audit_state(row: TrainingCourse | TrainingAssignment) -> dict[str, object]:
             due_on=row.due_on.isoformat() if row.due_on else None,
             completed_on=row.completed_on.isoformat() if row.completed_on else None,
         )
+    elif isinstance(row, TrainingSession):
+        result.update(
+            course_id=str(row.course_id),
+            starts_at=row.starts_at.isoformat(),
+            ends_at=row.ends_at.isoformat(),
+        )
+    elif isinstance(row, TrainingAttendance):
+        result.update(
+            session_id=str(row.session_id),
+            assignment_id=str(row.assignment_id),
+            employee_id=str(row.employee_id),
+        )
     return result
 
 
-def _commit(
+def commit_training_change(
     db: Session,
     actor: TenantAccess,
-    row: TrainingCourse | TrainingAssignment,
+    row: TrainingRecord,
     request: Request,
     action: str,
     before: dict[str, object] | None = None,
@@ -145,7 +164,7 @@ def _commit(
             resource_id=row.id,
             request_id=request.state.request_id,
             old_values=before,
-            new_values=_audit_state(row),
+            new_values=training_audit_state(row),
         )
         db.commit()
     except DBAPIError as exc:
@@ -168,7 +187,7 @@ def _course(db: Session, actor: TenantAccess, course_id: UUID, version: int) -> 
     )
     if row is None:
         raise HTTPException(404, "course not found")
-    _version(row.row_version, version)
+    check_training_version(row.row_version, version)
     return row
 
 
@@ -183,7 +202,7 @@ def courses(
     limit: Limit = 25,
     offset: Offset = 0,
 ) -> TrainingPage[CourseView]:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     stmt = select(TrainingCourse).where(TrainingCourse.tenant_id == actor.tenant_id)
     if not include_archived:
         stmt = stmt.where(TrainingCourse.status == "active")
@@ -213,7 +232,7 @@ def create_course(
     db: DB,
     auth: Authenticated,
 ) -> CourseView:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     now = datetime.now(UTC)
     row = TrainingCourse(
         id=uuid4(),
@@ -227,7 +246,7 @@ def create_course(
         updated_at=now,
     )
     db.add(row)
-    _commit(db, actor, row, request, "training_course.created")
+    commit_training_change(db, actor, row, request, "training_course.created")
     return CourseView.model_validate(row)
 
 
@@ -241,16 +260,16 @@ def edit_course(
     db: DB,
     auth: Authenticated,
 ) -> CourseView:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     row = _course(db, actor, course_id, body.expected_version)
     if row.status != "active":
         raise HTTPException(409, "restore the course before editing")
     if (row.title, row.description) != (body.title, body.description):
-        before = _audit_state(row)
+        before = training_audit_state(row)
         row.title, row.description = body.title, body.description
         row.row_version += 1
         row.updated_at = datetime.now(UTC)
-        _commit(db, actor, row, request, "training_course.updated", before)
+        commit_training_change(db, actor, row, request, "training_course.updated", before)
     return CourseView.model_validate(row)
 
 
@@ -265,17 +284,17 @@ def change_course(
     db: DB,
     auth: Authenticated,
 ) -> CourseView:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     row = _course(db, actor, course_id, body.expected_version)
     target = "archived" if command == "archive" else "active"
     if row.status == target:
         raise HTTPException(409, "course is already in that state")
-    before = _audit_state(row)
+    before = training_audit_state(row)
     row.status = target
     row.row_version += 1
     row.updated_at = datetime.now(UTC)
     action = "archived" if command == "archive" else "restored"
-    _commit(db, actor, row, request, f"training_course.{action}", before)
+    commit_training_change(db, actor, row, request, f"training_course.{action}", before)
     return CourseView.model_validate(row)
 
 
@@ -319,7 +338,7 @@ def assignments(
     limit: Limit = 25,
     offset: Offset = 0,
 ) -> TrainingPage[AssignmentView]:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     stmt = _assignments(actor)
     if employee_id is not None:
         stmt = stmt.where(TrainingAssignment.employee_id == employee_id)
@@ -345,7 +364,7 @@ def assign_course(
     db: DB,
     auth: Authenticated,
 ) -> AssignmentView:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     now = datetime.now(UTC)
     if body.due_on is not None and body.due_on < now.date():
         raise HTTPException(422, "due date cannot precede assignment")
@@ -370,7 +389,7 @@ def assign_course(
         updated_at=now,
     )
     db.add(row)
-    _commit(db, actor, row, request, "training_assignment.created")
+    commit_training_change(db, actor, row, request, "training_assignment.created")
     return _assignment_view(row, name)
 
 
@@ -390,19 +409,19 @@ def _finish(
     if entry is None:
         raise HTTPException(404, "training assignment not found")
     row, name = entry
-    _version(row.row_version, version)
+    check_training_version(row.row_version, version)
     if row.status != "assigned":
         raise HTTPException(409, "training assignment is already closed")
     now = datetime.now(UTC)
     assigned_on = row.created_at.astimezone(UTC).date()
     if completed_on is not None and not assigned_on <= completed_on <= now.date():
         raise HTTPException(422, "completion date must be between assignment and today")
-    before = _audit_state(row)
+    before = training_audit_state(row)
     row.status = "completed" if completed_on is not None else "cancelled"
     row.completed_on = completed_on
     row.row_version += 1
     row.updated_at = now
-    _commit(db, actor, row, request, f"training_assignment.{row.status}", before)
+    commit_training_change(db, actor, row, request, f"training_assignment.{row.status}", before)
     return _assignment_view(row, name)
 
 
@@ -416,7 +435,7 @@ def complete(
     db: DB,
     auth: Authenticated,
 ) -> AssignmentView:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     return _finish(db, actor, assignment_id, body.expected_version, request, body.completed_on)
 
 
@@ -430,5 +449,5 @@ def cancel(
     db: DB,
     auth: Authenticated,
 ) -> AssignmentView:
-    actor = _actor(db, auth, tenant_id, response)
+    actor = training_actor(db, auth, tenant_id, response)
     return _finish(db, actor, assignment_id, body.expected_version, request)

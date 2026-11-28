@@ -356,6 +356,94 @@ test("company training assigns a course and records completion from an employee 
   await records.screenshot({ path: info.outputPath("employee-training-completed-mobile.png") });
 });
 
+test("the training calendar schedules a session and preserves the closed attendance register", async ({ page }, info) => {
+  await useCompany(page, "owner");
+  await page.setViewportSize({ width: 375, height: 812 });
+  const courseId = "50000000-0000-4000-8000-000000000001";
+  const sessionId = "50000000-0000-4000-8000-000000000002";
+  const assignmentId = "50000000-0000-4000-8000-000000000003";
+  const attendanceId = "50000000-0000-4000-8000-000000000004";
+  const headers = { "X-Tenant-ID": tenant, "Cache-Control": "private, no-store" };
+  const api = `/api/identity/training/${tenant}`;
+  const starts = new Date(Date.now() - 7_200_000).toISOString().slice(0, 16);
+  const ends = new Date(Date.now() - 3_600_000).toISOString().slice(0, 16);
+  const course = { id: courseId, tenant_id: tenant, code: "QA-07", title: "Inspection workshop",
+    description: "", status: "active", row_version: 1 };
+  const session = { id: sessionId, tenant_id: tenant, course_id: courseId, course_code: course.code,
+    course_title: course.title, starts_at: `${starts}:00.000Z`, ends_at: `${ends}:00.000Z`,
+    location: "Training room", status: "scheduled", row_version: 1 };
+  const attendance = { id: attendanceId, tenant_id: tenant, employee_name: "Elena Cruz", status: "pending", row_version: 1 };
+  let scheduled = false;
+  let enrolled = false;
+  await page.route("**/api/identity/training/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === `${api}/courses`) return route.fulfill({ headers, json: { items: [course], has_more: false } });
+    if (path === `${api}/sessions`) {
+      if (request.method() === "GET") return route.fulfill({ headers, json: { items: scheduled ? [session] : [], has_more: false } });
+      expect(request.postDataJSON()).toEqual({
+        course_id: courseId, starts_at: session.starts_at, ends_at: session.ends_at, location: session.location,
+      });
+      scheduled = true;
+      return route.fulfill({ headers, status: 201, json: session });
+    }
+    const sessionPath = `${api}/sessions/${sessionId}`;
+    if (path === `${sessionPath}/candidates`) return route.fulfill({ headers, json: {
+      items: [{ id: assignmentId, tenant_id: tenant, employee_name: "Elena Cruz", job_title: "Inspector" }], has_more: false,
+    } });
+    if (path === `${sessionPath}/attendance`) {
+      if (request.method() === "GET") return route.fulfill({ headers, json: {
+        items: enrolled ? [attendance] : [], has_more: false,
+        total: enrolled ? 1 : 0, pending_count: enrolled && attendance.status === "pending" ? 1 : 0,
+      } });
+      expect(request.postDataJSON()).toEqual({ assignment_id: assignmentId });
+      enrolled = true;
+      return route.fulfill({ headers, status: 201, json: attendance });
+    }
+    if (path === `${sessionPath}/attendance/${attendanceId}`) {
+      expect(request.method()).toBe("PATCH");
+      expect(request.postDataJSON()).toEqual({ expected_version: 1, status: "present" });
+      Object.assign(attendance, { status: "present", row_version: 2 });
+      return route.fulfill({ headers, json: attendance });
+    }
+    expect(path).toBe(`${sessionPath}/close`);
+    expect(request.postDataJSON()).toEqual({ expected_version: 1 });
+    Object.assign(session, { status: "closed", row_version: 2 });
+    return route.fulfill({ headers, json: session });
+  });
+  await page.goto("/#training-heading");
+  await page.getByRole("button", { name: "Sessions", exact: true }).click();
+  await page.getByRole("button", { name: "Schedule session" }).click();
+  const schedule = page.getByRole("form", { name: "New training session" });
+  await schedule.getByRole("combobox", { name: "Course", exact: true }).selectOption(courseId);
+  await schedule.getByLabel("Starts (UTC)").fill(starts);
+  await schedule.getByLabel("Ends (UTC)").fill(ends);
+  await schedule.getByLabel("Location").fill(session.location);
+  await schedule.getByRole("button", { name: "Save session" }).click();
+  const detail = page.getByRole("region", { name: course.title });
+  await expect(detail.getByText("No employees enrolled.")).toBeVisible();
+  await detail.getByRole("button", { name: "Enroll employee", exact: true }).click();
+  const enroll = detail.getByRole("form", { name: "Enroll employee" });
+  await enroll.getByRole("combobox", { name: "Employee", exact: true }).selectOption(assignmentId);
+  await enroll.getByRole("button", { name: "Confirm enrollment" }).click();
+  await expect(detail.getByRole("button", { name: "Close session" })).toBeDisabled();
+  const attendanceForm = detail.getByRole("form", { name: "Attendance for Elena Cruz" });
+  await attendanceForm.getByRole("combobox", { name: "Attendance status" }).selectOption("present");
+  await attendanceForm.getByRole("button", { name: "Save attendance" }).click();
+  await expect(detail.getByText("1 enrolled · 0 pending")).toBeVisible();
+  await detail.getByRole("button", { name: "Close session" }).click();
+  await expect(detail.getByText("Closed", { exact: true })).toBeVisible();
+  await expect(attendanceForm).toHaveCount(0);
+  await expect(detail.getByText("Present", { exact: true })).toBeVisible();
+  const axe = () => new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect((await axe()).violations).toEqual([]);
+  await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect((await axe()).violations).toEqual([]);
+  await detail.screenshot({ path: info.outputPath("training-session-closed-mobile.png") });
+});
+
 test("the explicitly enabled design preview supports employee, training, branding and operations review", async ({ page }, info) => {
   const response = await page.goto(preview);
   if (process.env.PMQMS_CONTROL_PREVIEW !== "1") {

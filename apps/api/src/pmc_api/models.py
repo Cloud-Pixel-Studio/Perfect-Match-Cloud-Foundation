@@ -81,6 +81,41 @@ class TrainingAssignment(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+TrainingSessionStatus = Literal["scheduled", "closed", "cancelled"]
+TrainingAttendanceStatus = Literal["pending", "present", "absent", "excused"]
+
+
+class TrainingSession(Base):
+    __tablename__ = "training_sessions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    course_id: Mapped[UUID]
+    course_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    course_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    location: Mapped[str]
+    status: Mapped[TrainingSessionStatus] = mapped_column(String(10))
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrainingAttendance(Base):
+    __tablename__ = "training_attendance"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    session_id: Mapped[UUID]
+    assignment_id: Mapped[UUID]
+    employee_id: Mapped[UUID] = mapped_column(server_default=FetchedValue())
+    status: Mapped[TrainingAttendanceStatus] = mapped_column(String(10))
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class QMSContextRecord(Base):
     __tablename__ = "qms_context_records"
 

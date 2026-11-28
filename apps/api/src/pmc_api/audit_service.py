@@ -24,6 +24,14 @@ TRAINING_ACTIONS = {
         f"training_assignment.{action}": "training_assignment"
         for action in ("created", "completed", "cancelled")
     },
+    **{
+        f"training_session.{action}": "training_session"
+        for action in ("created", "rescheduled", "closed", "cancelled")
+    },
+    **{
+        f"training_attendance.{action}": "training_attendance"
+        for action in ("enrolled", "recorded")
+    },
 }
 QMS_CONTEXT_ACTIONS = {
     f"qms_context.{action}": "qms_context_record"
@@ -959,7 +967,18 @@ def record_training(
     new_values: dict[str, object],
 ) -> AuditEvent:
     resource_type = TRAINING_ACTIONS.get(action)
-    allowed = {"status", "row_version", "course_id", "employee_id", "due_on", "completed_on"}
+    allowed = {
+        "status",
+        "row_version",
+        "course_id",
+        "employee_id",
+        "due_on",
+        "completed_on",
+        "session_id",
+        "assignment_id",
+        "starts_at",
+        "ends_at",
+    }
     if resource_type is None or any(
         payload is not None and not payload.keys() <= allowed
         for payload in (old_values, new_values)
