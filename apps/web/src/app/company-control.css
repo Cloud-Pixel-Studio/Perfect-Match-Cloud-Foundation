@@ -176,7 +176,7 @@
 .cc-form-grid, .cc-assignment { display: grid; gap: var(--pm-space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .cc-assignment { align-items: end; margin-top: var(--pm-space-4); }
 .cc-form label, .cc-filter, .cc-assignment label, .cc-check { font-size: .82rem; font-weight: 600; }
-.cc-form input, .cc-form select, .cc-assignment input, .cc-assignment select, .cc-filter select, .cc-search input {
+.cc-form input, .cc-form select, .cc-form textarea, .cc-assignment input, .cc-assignment select, .cc-filter select, .cc-search input {
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
@@ -279,6 +279,8 @@
   border-bottom: 1px solid var(--pm-border);
 }
 .cc-training-list li > div { flex: 1 1 12rem; }
+.cc-training-list li > form { flex: 1 1 100%; }
+.cc-training-description { overflow-wrap: anywhere; white-space: pre-wrap; }
 .cc-notice { padding: .7rem .85rem; border-inline-start: 3px solid var(--pm-primary); background: var(--pm-surface); }
 .cc-brand-preview { display: flex; align-items: center; gap: var(--pm-space-4); border-top: 5px solid var(--pm-primary); overflow-wrap: anywhere; }
 .cc-brand-preview[data-accent="blue"] { border-top-color: var(--pm-info); }

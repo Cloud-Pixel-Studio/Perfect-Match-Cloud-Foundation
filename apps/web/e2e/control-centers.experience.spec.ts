@@ -50,6 +50,9 @@ test("a collaborator can see their profile and a direct hash does not open compa
   await page.goto("/#employees-heading");
   await expect(nav.getByRole("link", { name: "Employee directory" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Employee directory" })).toHaveCount(0);
+  await page.goto("/#training-heading");
+  await expect(nav.getByRole("link", { name: "Employee training" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Employee training" })).toHaveCount(0);
   await page.goto("/#company-storage-heading");
   await expect(nav.getByRole("link", { name: "Storage usage" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Storage usage" })).toHaveCount(0);
@@ -259,11 +262,98 @@ test("the company profile uploads and displays a private employee portrait", asy
   expect((await scan()).violations).toEqual([]);
   await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   expect((await scan()).violations).toEqual([]);
   await panel.screenshot({ path: info.outputPath("employee-private-portrait-mobile.png") });
   await panel.getByRole("button", { name: "Remove photo" }).click();
   await expect(image).toHaveCount(0);
   await expect(panel.getByLabel("Choose profile photo")).toBeVisible();
+});
+
+test("company training assigns a course and records completion from an employee profile", async ({ page }, info) => {
+  await useCompany(page, "owner");
+  await page.setViewportSize({ width: 375, height: 812 });
+  const employeeId = "30000000-0000-4000-8000-000000000001";
+  const unit = "40000000-0000-4000-8000-000000000001";
+  const courseId = "50000000-0000-4000-8000-000000000001";
+  const assignmentId = "50000000-0000-4000-8000-000000000002";
+  const headers = { "X-Tenant-ID": tenant, "Cache-Control": "private, no-store" };
+  const today = new Date().toISOString().slice(0, 10);
+  const employee = {
+    id: employeeId, tenant_id: tenant, unit_id: unit, full_name: "Elena Cruz", job_title: "Inspector",
+    status: "active", row_version: 1, has_portrait: false,
+  };
+  const course = {
+    id: courseId, tenant_id: tenant, code: "QA-04", title: "Quality induction",
+    description: "", status: "active", row_version: 1,
+  };
+  const assignment = {
+    id: assignmentId, tenant_id: tenant, employee_id: employeeId, course_id: courseId,
+    course_title: course.title, course_code: course.code, employee_name: employee.full_name,
+    status: "assigned", assigned_on: today, due_on: null, completed_on: null as string | null, row_version: 1,
+  };
+  let courseExists = false;
+  let assignmentExists = false;
+  let employeeFilter: string | null = null;
+  await page.route("**/api/identity/organization/units?*", route => route.fulfill({
+    headers, json: [{ id: unit, tenant_id: tenant, status: "active", name: "Quality", code: "Q" }],
+  }));
+  await page.route("**/api/identity/employees/**", route => route.fulfill({
+    headers, json: { items: [employee], has_more: false },
+  }));
+  await page.route("**/api/identity/training/**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.pathname).toContain(`/training/${tenant}/`);
+    if (url.pathname.endsWith("/courses")) {
+      if (request.method() === "GET") return route.fulfill({ headers, json: { items: courseExists ? [course] : [], has_more: false } });
+      expect(request.postDataJSON()).toEqual({ code: course.code, title: course.title, description: "" });
+      courseExists = true;
+      return route.fulfill({ status: 201, headers, json: course });
+    }
+    if (url.pathname.endsWith("/assignments")) {
+      if (request.method() === "GET") {
+        employeeFilter = url.searchParams.get("employee_id");
+        return route.fulfill({ headers, json: { items: assignmentExists ? [assignment] : [], has_more: false } });
+      }
+      expect(request.postDataJSON()).toEqual({ course_id: courseId, employee_id: employeeId, due_on: null });
+      assignmentExists = true;
+      return route.fulfill({ status: 201, headers, json: assignment });
+    }
+    expect(url.pathname).toBe(`/api/identity/training/${tenant}/assignments/${assignmentId}/complete`);
+    expect(request.postDataJSON()).toEqual({ expected_version: 1, completed_on: today });
+    Object.assign(assignment, { status: "completed", completed_on: today, row_version: 2 });
+    return route.fulfill({ headers, json: assignment });
+  });
+  await page.goto("/#company-control-heading");
+  await page.getByRole("button", { name: /Employee training/ }).click();
+  await expect(page.getByRole("heading", { name: "Employee training", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add course" }).click();
+  const form = page.getByRole("form", { name: "New course" });
+  await form.getByLabel("Course code").fill("qa-04");
+  await form.getByLabel("Course title").fill(course.title);
+  await form.getByRole("button", { name: "Save course" }).click();
+  const details = page.getByRole("region", { name: course.title });
+  await details.getByRole("button", { name: "Assign to employee" }).click();
+  const assign = page.getByRole("form", { name: "Assign course" });
+  await assign.getByRole("combobox", { name: "Employee", exact: true }).selectOption(employeeId);
+  await assign.getByRole("button", { name: "Assign course" }).click();
+  await expect(page.getByText("Training assigned.", { exact: true })).toBeVisible();
+  await page.goto("/#employees-heading");
+  await page.getByRole("button", { name: "View training" }).click();
+  await expect.poll(() => employeeFilter).toBe(employeeId);
+  const records = page.getByRole("region", { name: "Employee assignments" });
+  await records.getByRole("button", { name: "Record completion" }).click();
+  await records.getByRole("button", { name: "Save completion" }).click();
+  await expect(records.getByText("Completed", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("Completion recorded.", { exact: true })).toBeVisible();
+  const axe = () => new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect((await axe()).violations).toEqual([]);
+  await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect((await axe()).violations).toEqual([]);
+  await records.screenshot({ path: info.outputPath("employee-training-completed-mobile.png") });
 });
 
 test("the explicitly enabled design preview supports employee, training, branding and operations review", async ({ page }, info) => {

@@ -16,6 +16,13 @@ export function isAllowedIdentityPath(path: string[]): boolean {
       && (path.length < 3 || uuidSegment.test(path[2]))
       && (path.length < 4 || ["archive", "restore", "photo"].includes(path[3]));
   }
+  if (path[0] === "training") {
+    const commands = path[2] === "courses" ? ["archive", "restore"] : ["complete", "cancel"];
+    return path.length >= 3 && path.length <= 5 && uuidSegment.test(path[1])
+      && ["courses", "assignments"].includes(path[2])
+      && (path.length < 4 || uuidSegment.test(path[3]))
+      && (path.length < 5 || commands.includes(path[4]));
+  }
   return path.length > 0 && path.length <= 16 && allowedRoots.has(path[0]) &&
     path.slice(1).every((segment) => namedSegment.test(segment) || uuidSegment.test(segment));
 }

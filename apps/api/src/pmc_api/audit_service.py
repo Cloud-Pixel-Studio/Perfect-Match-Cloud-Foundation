@@ -15,6 +15,16 @@ EMPLOYEE_ACTIONS = {
     f"employee.{action}": "employee_profile"
     for action in ("created", "updated", "archived", "restored")
 }
+TRAINING_ACTIONS = {
+    **{
+        f"training_course.{action}": "training_course"
+        for action in ("created", "updated", "archived", "restored")
+    },
+    **{
+        f"training_assignment.{action}": "training_assignment"
+        for action in ("created", "completed", "cancelled")
+    },
+}
 QMS_CONTEXT_ACTIONS = {
     f"qms_context.{action}": "qms_context_record"
     for action in ("created", "updated", "reviewed", "retired")
@@ -707,6 +717,7 @@ def _record(
     expected_resource = {
         **ORGANIZATION_ACTIONS,
         **EMPLOYEE_ACTIONS,
+        **TRAINING_ACTIONS,
         **WORKFLOW_ACTIONS,
         **QMS_ACCESS_ACTIONS,
         **INTERNAL_AUDIT_ACTIONS,
@@ -923,6 +934,41 @@ def record_employee(
         action=action,
         resource_type="employee_profile",
         metadata={"profile_fields": fields},
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        old_values=old_values,
+        new_values=new_values,
+    )
+
+
+def record_training(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    old_values: dict[str, object] | None,
+    new_values: dict[str, object],
+) -> AuditEvent:
+    resource_type = TRAINING_ACTIONS.get(action)
+    allowed = {"status", "row_version", "course_id", "employee_id", "due_on", "completed_on"}
+    if resource_type is None or any(
+        payload is not None and not payload.keys() <= allowed
+        for payload in (old_values, new_values)
+    ):
+        raise AuditPayloadError("training audit fields are invalid")
+    return _record(
+        db,
+        action=action,
+        resource_type=resource_type,
         tenant_id=tenant_id,
         actor_user_id=actor_user_id,
         actor_display_name=actor_display_name,

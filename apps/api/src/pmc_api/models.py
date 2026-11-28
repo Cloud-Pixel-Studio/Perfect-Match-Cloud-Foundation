@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -10,6 +11,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -43,6 +45,40 @@ class EmployeeProfile(Base):
     @property
     def has_portrait(self) -> bool:
         return self.portrait_bytes is not None
+
+
+class TrainingCourse(Base):
+    __tablename__ = "training_courses"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    code: Mapped[str]
+    title: Mapped[str]
+    description: Mapped[str]
+    status: Mapped[str]
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+TrainingAssignmentStatus = Literal["assigned", "completed", "cancelled"]
+
+
+class TrainingAssignment(Base):
+    __tablename__ = "training_assignments"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    employee_id: Mapped[UUID]
+    course_id: Mapped[UUID]
+    course_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    course_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    status: Mapped[TrainingAssignmentStatus] = mapped_column(String(10))
+    due_on: Mapped[date | None]
+    completed_on: Mapped[date | None]
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class QMSContextRecord(Base):

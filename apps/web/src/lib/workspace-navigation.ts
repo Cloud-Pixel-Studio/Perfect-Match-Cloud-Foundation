@@ -13,6 +13,7 @@ export type WorkspaceId =
   | "organization"
   | "company-control"
   | "employees"
+  | "training"
   | "company-storage"
   | "permissions"
   | "workflows"
@@ -25,7 +26,7 @@ export type WorkspaceItem = {
   hash: string;
 };
 
-export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review";
+export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review" | "employee_training";
 
 export type WorkspaceTarget = {
   recordId: string;
@@ -37,7 +38,7 @@ export type WorkspaceTarget = {
 
 const targetKeys = ["pm_record", "pm_subrecord", "pm_source", "pm_unit", "pm_process"] as const;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review"]);
+const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review", "employee_training"]);
 
 export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
   {
@@ -77,6 +78,7 @@ export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
     items: [
       { id: "company-control", label: "Company control", description: "Open the settings and governance for this company.", hash: "company-control-heading" },
       { id: "employees", label: "Employee directory", description: "Manage employee profiles and organizational assignments.", hash: "employees-heading" },
+      { id: "training", label: "Employee training", description: "Manage courses, assign them to employees and record completions.", hash: "training-heading" },
       { id: "company-storage", label: "Storage usage", description: "See recorded document storage for this company.", hash: "company-storage-heading" },
       { id: "organization", label: "Organization", description: "Units, assignments and scope.", hash: "organization-workspace-heading" },
       { id: "permissions", label: "Permissions", description: "Grant explicit QMS responsibilities.", hash: "qms-access-heading" },
@@ -103,7 +105,7 @@ export function workspaceSectionsForContext(role: string, capabilities: Iterable
   const assurance = administration || role === "auditor";
   const visible = (id: WorkspaceId) => {
     if (id === "overview" || id === "actions" || id === "my-profile" || id === "workflows" || id === "permissions") return true;
-    if (id === "company-control" || id === "employees" || id === "company-storage") return administration;
+    if (id === "company-control" || id === "employees" || id === "training" || id === "company-storage") return administration;
     if (id === "implementation-guide") return administration
       || assigned.includes("projects.read") || assigned.includes("context.read");
     if (id === "organization" || id === "audit") return assurance;

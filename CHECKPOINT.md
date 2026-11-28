@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Catálogo y asignaciones de formación · 28 noviembre 2026
+- **Control de empresa → Employee training** permite gestionar el catálogo, asignar a empleados activos con fecha límite opcional y registrar la finalización o cancelación. **View training** en la ficha filtra por empleado. Las asignaciones conservan código y título originales, y las acciones quedan en bitácora con el actor.
+- `0066_employee_training` aplica aislamiento en PostgreSQL y permite repetir cursos tras cerrar la asignación anterior. Pasaron 162 pruebas generales de API, 68 del conjunto con PostgreSQL, 379 unitarias web, ocho recorridos con API simulada y compilación. Se verificó el flujo móvil a 375 px en ambos temas, la reversión sin datos de formación y el veto al existir registros.
+- Respaldo de código `CP-TRAINING-00-20261128T113803Z` cotejado. Respaldo sintético `CP-TRAINING-DB-20261128T113828Z` restaurado y comprobado sobre `0065`. Entrega en el PR #70. Pendientes sesiones, asistencia, evaluación, evidencias, avisos, delegación y validación en la demo.
+
 ## Fotos privadas del directorio · 28 noviembre 2026
 - **Control de empresa → Employee directory** permite cargar, reemplazar y retirar fotos de ficha. Propietarios y administradores de la empresa activa pueden verlas. ClamAV debe aprobar la entrada y el servidor guarda solo el JPEG reducido sin metadatos de origen. La bitácora identifica el actor y el cambio. Archivar conserva la foto.
 - `0065_employee_portraits` aplica el mismo cupo a PDFs limpios y fotos. PostgreSQL confirma foto, consumo y bitácora juntos y protege contra cargas concurrentes. Pasaron 162 pruebas de API generales, 66 del conjunto con PostgreSQL, 379 unitarias web, siete recorridos del centro de control con API simulada y compilación. El retrato pasó Axe en ambos temas a 375 px. Se comprobó reversión sin fotos y veto al existir una.

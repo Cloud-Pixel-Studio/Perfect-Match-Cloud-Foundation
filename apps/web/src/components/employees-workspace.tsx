@@ -43,7 +43,9 @@ function EmployeePortrait({ path, name }: { path: string; name: string }) {
   </span>;
 }
 
-export function EmployeesWorkspace({ tenantId, company }: { tenantId: string; company: string }) {
+export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
+  tenantId: string; company: string; onOpenTraining: (id: string) => void;
+}) {
   const [query, setQuery] = useState({ search: "", includeArchived: false, offset: 0, revision: 0 });
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [selectedId, selectEmployee] = useState<string | null>(null);
@@ -245,6 +247,8 @@ export function EmployeesWorkspace({ tenantId, company }: { tenantId: string; co
           </div>
         </form>}
         <div className="cc-actions">
+          <button type="button" className="cc-secondary" disabled={saving || !!editor}
+            onClick={() => onOpenTraining(selected.id)}>View training</button>
           {selected.status === "active" && <button type="button" className="cc-primary" disabled={saving || !!editor || !activeUnits.length}
             onClick={() => { setError(""); setNotice(""); setEditor({ employee: selected }); }}>Edit profile</button>}
           <button type="button" className="cc-secondary" disabled={saving || !!editor || (selected.status === "archived" && unit?.status !== "active")}
