@@ -444,6 +444,67 @@ test("the training calendar schedules a session and preserves the closed attenda
   await detail.screenshot({ path: info.outputPath("training-session-closed-mobile.png") });
 });
 
+test("a completed assignment records competence with the exact released evidence", async ({ page }, info) => {
+  await useCompany(page, "owner");
+  await page.setViewportSize({ width: 375, height: 812 });
+  const id = "50000000-0000-4000-8000-000000000001";
+  const documentId = "50000000-0000-4000-8000-000000000002";
+  const revisionId = "50000000-0000-4000-8000-000000000003";
+  const assessmentId = "50000000-0000-4000-8000-000000000004";
+  const path = `/api/identity/training/${tenant}/assignments`;
+  const headers = { "X-Tenant-ID": tenant, "Cache-Control": "private, no-store" };
+  const today = new Date().toISOString().slice(0, 10);
+  const evidence = { id: revisionId, tenant_id: tenant, document_id: documentId,
+    code: "QA-08", title: "Inspection checklist", revision: "2" };
+  const assignment = { id, tenant_id: tenant, employee_name: "Elena Cruz", course_title: "Inspection workshop",
+    course_code: "QA-07", status: "completed", assigned_on: today, completed_on: today, due_on: null, row_version: 2 };
+  const assessment = { id: assessmentId, tenant_id: tenant, assignment_id: id, outcome: "competent",
+    method: "practical", findings: "Identified all three inspection limits.", assessed_on: today,
+    valid_until: null, assessor_name: "Synthetic account", document_id: documentId, revision_id: revisionId,
+    document_code: evidence.code, document_title: evidence.title, document_revision: evidence.revision };
+  let recorded = false;
+  await page.route("**/api/identity/training/**", async route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === `${path}/${id}/assessments/evidence`) {
+      return route.fulfill({ headers, json: { items: [evidence], has_more: false } });
+    }
+    if (pathname === `${path}/${id}/assessments`) {
+      if (request.method() === "GET") return route.fulfill({ headers, json: {
+        items: recorded ? [assessment] : [], has_more: false, can_record: true, current_version: recorded ? 1 : 0,
+      } });
+      expect(request.postDataJSON()).toEqual({
+        expected_version: 0, outcome: "competent", method: "practical", assessed_on: today,
+        valid_until: null, findings: assessment.findings, document_id: documentId, revision_id: revisionId,
+      });
+      recorded = true;
+      return route.fulfill({ headers, status: 201, json: assessment });
+    }
+    return route.fulfill({ headers, json: { items: pathname === path ? [assignment] : [], has_more: false } });
+  });
+  await page.goto("/#training-heading");
+  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await page.getByRole("button", { name: "Competence history" }).click();
+  const panel = page.getByRole("region", { name: "Competence assessment" });
+  await panel.getByRole("button", { name: "Record assessment" }).click();
+  const form = panel.getByRole("form", { name: "Competence assessment form" });
+  await form.getByRole("combobox", { name: "Evidence revision" }).selectOption(revisionId);
+  await form.getByRole("combobox", { name: "Method" }).selectOption("practical");
+  await form.getByLabel("Findings").fill(assessment.findings);
+  await form.getByRole("button", { name: "Save assessment" }).click();
+  await expect(panel.getByText("Assessment recorded.")).toBeVisible();
+  await expect(panel.getByText(assessment.findings)).toBeVisible();
+  await expect(panel.getByRole("link", { name: /Download evidence.*Rev. 2/ }))
+    .toHaveAttribute("href", `/api/identity/documents/${documentId}/revisions/${revisionId}/file`);
+  const axe = () => new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect((await axe()).violations).toEqual([]);
+  await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect((await axe()).violations).toEqual([]);
+  await panel.screenshot({ path: info.outputPath("training-competence-mobile.png") });
+});
+
 test("the explicitly enabled design preview supports employee, training, branding and operations review", async ({ page }, info) => {
   const response = await page.goto(preview);
   if (process.env.PMQMS_CONTROL_PREVIEW !== "1") {

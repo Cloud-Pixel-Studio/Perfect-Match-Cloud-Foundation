@@ -18,6 +18,8 @@ test("resource UUIDs are accepted for organization and workflow routes", () => {
   expect(isAllowedIdentityPath(["employees", "organization", id])).toBe(false);
   expect(isAllowedIdentityPath(["training", id, "courses"])).toBe(true);
   expect(isAllowedIdentityPath(["training", id, "assignments", id, "complete"])).toBe(true);
+  expect(isAllowedIdentityPath(["training", id, "assignments", id, "assessments", "evidence"])).toBe(true);
+  expect(isAllowedIdentityPath(["training", id, "assignments", id, "assessments", "download"])).toBe(false);
   expect(isAllowedIdentityPath(["training", id, "assignments", id, "archive"])).toBe(false);
   expect(isAllowedIdentityPath(["training", "invalid", "assignments"])).toBe(false);
   expect(isAllowedIdentityPath(["training", id, "sessions", id, "attendance", id])).toBe(true);

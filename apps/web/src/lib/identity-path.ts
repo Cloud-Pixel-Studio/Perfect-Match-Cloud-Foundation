@@ -17,6 +17,10 @@ export function isAllowedIdentityPath(path: string[]): boolean {
       && (path.length < 4 || ["archive", "restore", "photo"].includes(path[3]));
   }
   if (path[0] === "training") {
+    if (path[2] === "assignments" && path[4] === "assessments") {
+      return uuidSegment.test(path[1]) && uuidSegment.test(path[3])
+        && (path.length === 5 || (path.length === 6 && path[5] === "evidence"));
+    }
     if (path[2] === "sessions") {
       return path.length >= 3 && path.length <= 6 && uuidSegment.test(path[1])
         && (path.length < 4 || uuidSegment.test(path[3]))

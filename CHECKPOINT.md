@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Evaluación de competencias con evidencia · 28 noviembre 2026
+- **Assignments → Competence history** registra evaluaciones de una asignación completada, con método, resultado, hallazgos, evaluador, fecha y vigencia opcional. Conserva la revisión PDF exacta y su huella. La historia solo se agrega y exige permiso de lectura documental de la unidad de la evaluación.
+- `0068_training_assessments` pasó reversión sin evaluaciones y bloqueó la reversión con datos. Pasaron 162 pruebas generales de API, 72 del conjunto con PostgreSQL, 379 unitarias web, diez recorridos con API simulada y compilación. Se comprobaron reemplazo de revisión, revocación de acceso, separación entre empresas y Axe en ambos temas a 375 px.
+- Respaldo de código `CP-TRAINING-COMPETENCE-00-20261128T182517Z` cotejado. Respaldo sintético `CP-TRAINING-COMPETENCE-DB-20261128T182517Z` restaurado con una sesión y su asistencia en `0067`. Entrega en el PR #70. Pendientes avisos de vencimiento, acuses, delegación por unidad y validación en la demo.
+
 ## Sesiones y asistencia · 28 noviembre 2026
 - **Employee training → Sessions** permite programar, reprogramar y cancelar sesiones e inscribir a empleados activos con una asignación abierta del curso. La asistencia registra presente, ausente o excusado. El cierre conserva la lista y la bitácora, con finalización individual en **Assignments**.
 - `0067_training_sessions` aísla empresas en PostgreSQL, evita inscripciones duplicadas y exige marcar a todos los inscritos antes de cerrar. Pasaron 162 pruebas generales de API, 70 del conjunto con PostgreSQL, 379 unitarias web, nueve recorridos con API simulada, Axe a 375 px en ambos temas y compilación. Se verificó reversión sin sesiones y el veto al existir datos.

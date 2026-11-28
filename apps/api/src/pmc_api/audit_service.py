@@ -32,6 +32,7 @@ TRAINING_ACTIONS = {
         f"training_attendance.{action}": "training_attendance"
         for action in ("enrolled", "recorded")
     },
+    "training_assessment.recorded": "training_assessment",
 }
 QMS_CONTEXT_ACTIONS = {
     f"qms_context.{action}": "qms_context_record"

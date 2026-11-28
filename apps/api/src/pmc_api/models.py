@@ -116,6 +116,36 @@ class TrainingAttendance(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+TrainingAssessmentOutcome = Literal["competent", "not_yet_competent"]
+TrainingAssessmentMethod = Literal["practical", "knowledge", "observation", "other"]
+
+
+class TrainingAssessment(Base):
+    __tablename__ = "training_assessments"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    assignment_id: Mapped[UUID]
+    unit_id: Mapped[UUID]
+    row_version: Mapped[int]
+    assessed_on: Mapped[date]
+    valid_until: Mapped[date | None]
+    outcome: Mapped[TrainingAssessmentOutcome] = mapped_column(String(20))
+    method: Mapped[TrainingAssessmentMethod] = mapped_column(String(12))
+    findings: Mapped[str]
+    assessor_user_id: Mapped[UUID] = mapped_column(server_default=FetchedValue())
+    assessor_name: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_id: Mapped[UUID]
+    revision_id: Mapped[UUID]
+    document_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_revision: Mapped[str] = mapped_column(server_default=FetchedValue())
+    file_sha256: Mapped[str] = mapped_column(server_default=FetchedValue())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
+
+
 class QMSContextRecord(Base):
     __tablename__ = "qms_context_records"
 

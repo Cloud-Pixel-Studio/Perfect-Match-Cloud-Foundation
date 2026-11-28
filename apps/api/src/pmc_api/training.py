@@ -15,6 +15,7 @@ from pmc_api.auth import Authenticated, require_csrf
 from pmc_api.database import get_db
 from pmc_api.models import (
     EmployeeProfile,
+    TrainingAssessment,
     TrainingAssignment,
     TrainingAssignmentStatus,
     TrainingAttendance,
@@ -117,10 +118,14 @@ def check_training_version(current: int, expected: int) -> None:
         raise HTTPException(409, "training record changed; reload and try again")
 
 
-type TrainingRecord = TrainingCourse | TrainingAssignment | TrainingSession | TrainingAttendance
+type TrainingRecord = (
+    TrainingCourse | TrainingAssignment | TrainingSession | TrainingAttendance | TrainingAssessment
+)
 
 
 def training_audit_state(row: TrainingRecord) -> dict[str, object]:
+    if isinstance(row, TrainingAssessment):
+        return {"row_version": row.row_version, "assignment_id": str(row.assignment_id)}
     result: dict[str, object] = {"status": row.status, "row_version": row.row_version}
     if isinstance(row, TrainingAssignment):
         result.update(

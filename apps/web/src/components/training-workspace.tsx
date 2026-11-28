@@ -6,6 +6,7 @@ import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
 import { Pagination, scoped, size, usePage, type Course, type Scoped } from "./training-workspace-data";
 import { TrainingSessions } from "./training-sessions";
+import { TrainingAssessments } from "./training-assessments";
 
 type Assignment = Scoped & {
   employee_name: string; course_code: string; course_title: string;
@@ -28,6 +29,7 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
   const [courseEditor, setCourseEditor] = useState<Course | "new" | null>(null);
   const [assignmentCourse, setAssignmentCourse] = useState<Course | null>(null);
   const [closing, setClosing] = useState<{ id: string; command: "complete" | "cancel" } | null>(null);
+  const [assessmentId, setAssessmentId] = useState("");
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
@@ -49,6 +51,7 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
   const employees = usePage<Employee>(tenantId, assignmentCourse ? `/employees/${tenantId}?${employeeParams}` : null, revision);
   const courses = catalog?.page?.items ?? [];
   const selected = courses.find(row => row.id === selectedId) ?? courses[0];
+  const assessed = records?.page?.items.find(row => row.id === assessmentId);
   const current = view === "courses" ? catalog : records;
 
   useEffect(() => () => mutation.current?.abort(), []);
@@ -58,6 +61,7 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
     setCourseEditor(null);
     setAssignmentCourse(null);
     setClosing(null);
+    setAssessmentId("");
     setError("");
     setNotice("");
     setRevision(value => value + 1);
@@ -252,7 +256,7 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
           setAssignmentQuery(value => ({ ...value, offset: 0 }));
         }}>Show all employees</button></div>}
       <label>Assignment status<select value={assignmentQuery.status} disabled={pending}
-        onChange={event => { setClosing(null); setAssignmentQuery({ status: event.target.value, offset: 0 }); }}>
+        onChange={event => { setClosing(null); setAssessmentId(""); setAssignmentQuery({ status: event.target.value, offset: 0 }); }}>
         <option value="">All states</option>
         {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
@@ -261,6 +265,10 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
         <div><strong>{row.course_title}</strong><small>{row.course_code} · {row.employee_name}</small>
           <small>Assigned {row.assigned_on}{row.due_on && ` · Due ${row.due_on}`}{row.completed_on && ` · Completed ${row.completed_on}`}</small></div>
         <span className="cc-chip" data-status={statuses[row.status]}>{statuses[row.status]}</span>
+        {row.status === "completed" && <button type="button" className="cc-secondary" disabled={pending}
+          aria-expanded={assessmentId === row.id} onClick={() => setAssessmentId(currentId => currentId === row.id ? "" : row.id)}>
+          Competence history
+        </button>}
         {row.status === "assigned" && closing?.id !== row.id && <div className="cc-training-commands">
           <span className="cc-actions"><button className="cc-secondary" type="button" disabled={pending || !!closing}
             onClick={() => setClosing({ id: row.id, command: "complete" })}>Record completion</button>
@@ -275,8 +283,11 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
             <button className="cc-secondary" type="button" disabled={pending} onClick={() => setClosing(null)}>Back</button></div>
         </form>}
       </li>)}</ul>
+      {assessed?.status === "completed" && assessed.completed_on && <TrainingAssessments key={assessed.id}
+        tenantId={tenantId} assignmentId={assessed.id} completedOn={assessed.completed_on}
+        employee={assessed.employee_name} course={assessed.course_title} />}
       <Pagination offset={assignmentQuery.offset} hasMore={records?.page?.has_more} pending={pending}
-        onChange={offset => { setClosing(null); setAssignmentQuery(value => ({ ...value, offset })); }} />
+        onChange={offset => { setClosing(null); setAssessmentId(""); setAssignmentQuery(value => ({ ...value, offset })); }} />
     </section>}
   </section>;
 }
