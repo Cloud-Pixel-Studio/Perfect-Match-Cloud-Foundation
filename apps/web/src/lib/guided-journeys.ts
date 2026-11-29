@@ -78,7 +78,7 @@ const management = pending("management-review", "Review performance and manageme
   ["Identify the objectives, measurements, training needs and management review inputs relevant to this project.", "Review unresolved gaps and decisions with the accountable leadership before accepting a readiness conclusion."],
   "Traceable performance information, competence support and management review decisions.",
   "The required inputs have been evaluated and leadership has recorded decisions and follow-up responsibilities.",
-  "The integrated objectives, KPI, training and management review workflows are not implemented. Do not mark this stage complete from unrelated records.");
+  "Quality objectives and employee training have their own records. Management review and the consolidated performance decision remain pending.");
 const execution = pending("execute-audit", "Execute the audit and follow up findings",
   "Planning and readiness diagnostics must remain separate from an executed audit and its conclusions.",
   ["Identify the evidence and findings workflow needed for the planned evaluation.", "When execution is available, record findings, follow-up actions and an independently reviewed report through its authorized workflow."],
@@ -89,7 +89,7 @@ const execution = pending("execute-audit", "Execute the audit and follow up find
 export const journeys: GuideJourney[] = [
   { id: "initial", title: "Build a QMS from the beginning", summary: "Establish the working structure, controlled information and evidence for a new quality system.", outcome: "A reviewed implementation baseline and a documented preparation decision; not automatic ISO certification.", steps: [
     processes, normative, documents, implementations, risks,
-    pending("people-and-performance", "Prepare people, objectives and measurements", "The system needs competent people, resources and evidence of its performance.", ["Identify who performs and reviews each activity and the support they need.", "Define measurable objectives and how their results will be reviewed; list missing training or measurement capability."], "Defined objectives, competence needs, resources and measurement responsibilities.", "Competence and performance information have been reviewed with evidence and accountable owners.", "Integrated training, objectives and KPI workflows are not implemented; their completion cannot be verified here."),
+    pending("people-and-performance", "Prepare people, objectives and measurements", "The system needs competent people, resources and evidence of its performance.", ["Identify who performs and reviews each activity and the support they need.", "Open Quality objectives in this guide and record a measurable plan. Use Employee training to record competence and its evidence."], "Defined objectives, competence needs, resources and measurement responsibilities.", "Competence and performance information have been reviewed with evidence and accountable owners.", "This journey still needs a consolidated review of objectives, KPI results and training evidence."),
     audits, management,
   ] },
   { id: "improve", title: "Improve an existing quality system", summary: "Understand the current system, preserve working records and address the changes that matter.", outcome: "A controlled improvement with reviewed impact, supporting records and an accepted new baseline.", steps: [

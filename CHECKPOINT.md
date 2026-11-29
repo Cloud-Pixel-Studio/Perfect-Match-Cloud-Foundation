@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Objetivos de calidad ISO 6.2 · 28 noviembre 2026
+- **Implementation guide → Quality objectives** permite planificar por unidad y registrar mediciones. Cada lectura conserva la meta y versión con la que se evaluó. Cambios y retiros conservan el historial y el actor en bitácora. Lectura y gestión siguen los permisos de contexto de la unidad.
+- `0070_quality_objectives` pasó aplicación y reversión en vacío, y vetó revertir con historial. Pasaron 162 pruebas generales de API, 76 de integración con PostgreSQL, 380 unitarias web, 27 recorridos con API simulada y compilación. Se comprobaron permisos, mediciones históricas, reintentos y accesibilidad del registro a 375 px.
+- Respaldo de código `CP-QUALITY-OBJECTIVES-00-20261129T010411Z` cotejado. Respaldo sintético `CP-QUALITY-OBJECTIVES-DB-20261129T010411Z` restaurado en otra instancia sobre `0069`. Entrega en el PR #70. Pendiente validar en la demo.
+- Mapa ISO de 27 cláusulas principales. 23 con apoyo parcial, 4 sin flujo específico y ninguna con cobertura integral verificada. Siguiente prioridad propuesta: revisión por la dirección (9.3), seguida de requisitos del cliente (8.2), liberación (8.6) y diseño y desarrollo (8.3).
+
 ## Vencimientos y acuses documentados · 28 noviembre 2026
 - **Employee training → Follow-up** muestra asignaciones y competencias vencidas, de hoy y próximas, y acuses pendientes de asignaciones abiertas. El horizonte inicial de 30 días es ajustable. Los resultados llevan a la asignación. La última evaluación por fecha, empleado y curso en la unidad actual determina la vigencia.
 - `0069_training_acknowledgments` guarda un acuse documental por asignación con fecha, actor y revisión exacta. Los administradores pueden ver si existe un acuse y solo quienes tienen permiso documental de la unidad pueden consultar el respaldo. Pasaron 162 pruebas generales de API, 74 del conjunto con PostgreSQL, 379 unitarias web, once recorridos con API simulada y compilación. Se verificaron rechazo de acuses sin PDF y duplicados, permisos, reversión con y sin datos y Axe a 375 px en ambos temas.

@@ -2,7 +2,7 @@ export type GuideResource = "processes" | "documents" | "implementations" | "ris
 export type GuideUnit = { id: string; code: string; name: string };
 export type GuideRecord = { id: string; code: string; name: string; state: string; qualified: boolean };
 export type ResourceObservation = { kind: "loaded"; records: GuideRecord[]; limited: boolean } | { kind: "restricted" | "unavailable" };
-export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; resources: Record<GuideResource, ResourceObservation> };
+export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; resources: Record<GuideResource, ResourceObservation> };
 export class GuideAccessError extends Error {
   constructor(public status: number) { super("The guide context could not be verified."); this.name = "GuideAccessError"; }
 }
@@ -144,5 +144,5 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   }
   await checkIdentity(context.tenantId, context.userId, signal, request);
   checkAbort(signal);
-  return { ...context, fetchedAt: new Date().toISOString(), resources: observations };
+  return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"), resources: observations };
 }

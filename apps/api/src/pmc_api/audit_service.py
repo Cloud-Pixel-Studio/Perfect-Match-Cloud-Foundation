@@ -39,6 +39,11 @@ QMS_CONTEXT_ACTIONS = {
     f"qms_context.{action}": "qms_context_record"
     for action in ("created", "updated", "reviewed", "retired")
 }
+QUALITY_OBJECTIVE_ACTIONS = {
+    "quality_objective.created": "quality_objective",
+    "quality_objective.revised": "quality_objective",
+    "quality_objective.measured": "quality_objective_measurement",
+}
 QMS_PROJECT_ACTIONS = {
     **{
         action: "qms_project"
@@ -734,6 +739,7 @@ def _record(
         **PROCESS_ACTIONS,
         **QMS_PROJECT_ACTIONS,
         **QMS_CONTEXT_ACTIONS,
+        **QUALITY_OBJECTIVE_ACTIONS,
         **QMS_PROJECT_REFERENCE_ACTIONS,
         **CONTROL_ACTIONS,
         **RISK_ACTIONS,
@@ -999,6 +1005,38 @@ def record_training(
         request_id=request_id,
         old_values=old_values,
         new_values=new_values,
+    )
+
+
+def record_quality_objective(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    objective_id: UUID,
+    unit_id: UUID,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=QUALITY_OBJECTIVE_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={
+            "objective_id": str(objective_id),
+            "unit_id": str(unit_id),
+            "row_version": row_version,
+        },
     )
 
 

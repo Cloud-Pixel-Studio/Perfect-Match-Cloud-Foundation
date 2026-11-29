@@ -79,8 +79,15 @@ describe("guide snapshots", () => {
     const f = fixture({ caps: { unit_id: unitId, capabilities: caps } });
     const result = await loadGuideSnapshot(context, undefined, f.request);
     expect(Object.values(result.resources).every(resource => resource.kind === "restricted")).toBe(true);
+    expect(result.canReadContext).toBe(false);
     expect(f.calls).toHaveLength(4);
     expect(f.calls.some(c => c.url.includes("active-capabilities"))).toBe(false);
+  });
+  it("allows context tools only with the unit's context read grant", async () => {
+    const f = fixture({ caps: { unit_id: unitId, capabilities: ["context.read"] } });
+    const result = await loadGuideSnapshot(context, undefined, f.request);
+    expect(result.canReadContext).toBe(true);
+    expect(Object.values(result.resources).every(resource => resource.kind === "restricted")).toBe(true);
   });
   it("honors document author capability without granting other modules", async () => {
     const f = fixture({ caps: { unit_id: unitId, capabilities: ["documents.author"] } });

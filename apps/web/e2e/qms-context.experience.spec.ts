@@ -257,6 +257,73 @@ async function openRegister(page: Page, unitId = firstUnit, kind: ContextKind = 
   return region;
 }
 
+test("the implementation guide records a measurable objective and its result", async ({ page }, info) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const api = "/api/identity/quality-objectives";
+  const id = "50000000-0000-4000-8000-000000000010";
+  const today = new Date().toISOString().slice(0, 10);
+  const headers = { "X-Tenant-ID": tenant };
+  const fields = {
+    code: "OBJ-01", title: "Improve inspection turnaround", indicator: "Time per inspection",
+    measurement_unit: "hours", baseline: "10", target: "8", direction: "at_most",
+    owner_user_id: author, alignment: "Improve on-time quality checks", actions: "Review the daily queue",
+    resources: "One inspection station", evaluation: "Weekly average from inspection records",
+    communication: "Weekly quality review", due_on: today,
+  };
+  let created = false;
+  const plan = { ...fields, id: recordId, objective_id: id, tenant_id: tenant, unit_id: firstUnit,
+    row_version: 1, owner_name: "Synthetic quality user", status: "active" };
+  let reading: object | null = null;
+  await page.route(/\/api\/identity\/quality-objectives(?:[/?]|$)/, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.searchParams.get("unit_id")).toBe(firstUnit);
+    const ok = (json: unknown, status = 200) => route.fulfill({ headers, status, json });
+    if (url.pathname === `${api}/owners`) return ok([{ user_id: author, display_name: "Synthetic quality user" }]);
+    if (url.pathname === api) {
+      if (request.method() === "GET") return ok({ can_manage: true, items: created ? [plan] : [], has_more: false });
+      expect(request.headers()["x-csrf-token"]).toBe(csrf);
+      expect(request.postDataJSON()).toEqual(fields);
+      created = true;
+      return ok(plan, 201);
+    }
+    expect(url.pathname).toBe(`${api}/${id}/measurements`);
+    if (request.method() === "GET") return ok({ can_manage: true, items: reading ? [reading] : [], has_more: false });
+    const payload = request.postDataJSON();
+    expect(payload).toMatchObject({ expected_version: 1, measured_on: today, value: "7.25" });
+    reading = { ...payload, tenant_id: tenant, unit_id: firstUnit, objective_id: id,
+      plan_version: 1, target: "8", measurement_unit: "hours", direction: "at_most", target_met: true };
+    return ok(reading, 201);
+  });
+  await page.goto("/#implementation-guide-heading");
+  const select = page.getByRole("combobox", { name: "Organizational unit", exact: true });
+  await select.selectOption(firstUnit);
+  const objectives = page.getByRole("region", { name: "Quality objectives" });
+  await objectives.getByRole("button", { name: "Open quality objectives" }).click();
+  await objectives.getByRole("button", { name: "Add objective" }).click();
+  await expect(select).toBeDisabled();
+  const form = objectives.getByRole("form", { name: "Quality objective plan" });
+  for (const [name, value] of Object.entries(fields)) {
+    const field = form.locator(`[name="${name}"]`);
+    if (name === "direction" || name === "owner_user_id") await field.selectOption(value);
+    else await field.fill(value);
+  }
+  await form.getByRole("button", { name: "Save plan" }).click();
+  const record = objectives.getByRole("region", { name: fields.title });
+  await expect(record.getByText("At most 8 hours")).toBeVisible();
+  await record.getByRole("button", { name: "Record measurement" }).click();
+  const measurement = record.getByRole("form", { name: "Record objective measurement" });
+  await measurement.getByLabel("Measured value").fill("7.25");
+  await measurement.getByRole("button", { name: "Save measurement" }).click();
+  await expect(record.getByText("7.25 hours · Target met")).toBeVisible();
+  await expect(select).toBeEnabled();
+  const a11y = await new AxeBuilder({ page }).include('[aria-labelledby="quality-objectives-heading"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(a11y.violations).toEqual([]);
+  await record.screenshot({ path: info.outputPath("iso-quality-objective-mobile.png") });
+});
+
 test("author and independent reviewer use the guided register at mobile width", async ({ page }) => {
   const state = await fixture(page);
   await page.setViewportSize({ width: 375, height: 812 });

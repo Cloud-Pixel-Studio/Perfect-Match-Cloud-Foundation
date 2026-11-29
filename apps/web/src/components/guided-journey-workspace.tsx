@@ -7,6 +7,7 @@ import { journeys, observeGuideStep } from "../lib/guided-journeys";
 import { GuideAccessError, loadGuideSnapshot, loadGuideUnits, type GuideResource, type GuideSnapshot, type GuideUnit } from "../lib/guided-journey-data";
 import { QMSProjectPlanner, ProjectStepPlan } from "./qms-project-planner";
 import { QMSContextRegister } from "./qms-context-register";
+import { QualityObjectives } from "./quality-objectives";
 import type { ProjectDetail, ProjectMember } from "../lib/qms-projects";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 
@@ -50,7 +51,8 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const [projectEditing,setProjectEditing] = useState(false);
   const [stepEditing,setStepEditing] = useState(false);
   const [contextEditing, setContextEditing] = useState(false);
-  const editingProject = projectEditing || stepEditing || contextEditing;
+  const [objectiveEditing, setObjectiveEditing] = useState(false);
+  const editingProject = projectEditing || stepEditing || contextEditing || objectiveEditing;
   useEffect(()=>{onDraftChange?.(editingProject);return()=>onDraftChange?.(false);},[editingProject,onDraftChange]);
   const [projectCanManage, setProjectCanManage] = useState(false);
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
@@ -217,7 +219,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
     <div className="guide-scope">
       <div className="guide-unit-control"><label htmlFor="guide-unit">Organizational unit</label><select id="guide-unit" value={unitId} disabled={unitsLoading || Boolean(accessError) || editingProject} onChange={(event) => changeUnit(event.target.value)} aria-describedby="guide-scope-explanation"><option value="">{unitsLoading ? "Loading units…" : "Select a unit"}</option>{units.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></div>
       <div className="guide-scope-description"><strong>{unit ? `${unit.code} · ${unit.name}` : "Read the guide at your own pace"}</strong><p id="guide-scope-explanation">{unit ? "Observations cover this unit’s records. They are not linked to a project and do not evaluate compliance or complete a step." : "Select a unit to inspect authorized records. All journey instructions remain available without record access."}</p>{snapshot && <p className="guide-timestamp">Snapshot updated <time dateTime={snapshot.fetchedAt}>{new Date(snapshot.fetchedAt).toLocaleString()}</time></p>}</div>
-      <button className="secondary-action compact-action guide-refresh" disabled={!unit || snapshotLoading || Boolean(accessError)} type="button" onClick={refreshSnapshot}><RefreshCw aria-hidden="true" size={16} />Refresh snapshot</button>
+      <button className="secondary-action compact-action guide-refresh" disabled={!unit || snapshotLoading || objectiveEditing || Boolean(accessError)} type="button" onClick={refreshSnapshot}><RefreshCw aria-hidden="true" size={16} />Refresh snapshot</button>
     </div>
     {unitsLimited && <p className="guide-inline-note">Showing the first 100 accessible units. This list may be partial.</p>}
     {!unitsLoading && !unitError && !accessError && units.length === 0 && <p className="guide-inline-note" role="status">No accessible organizational units were found. You can still follow every journey below.</p>}
@@ -228,8 +230,10 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
       <a className="primary-action compact-action" href="/api/identity/auth/login"><LogIn aria-hidden="true" size={16} />Sign in again</a>
     </> : <button className="secondary-action compact-action" onClick={reloadAccess} type="button">Reload access</button>}</div></div>}
 
-    {unit && !accessError && <QMSContextRegister key={unitId} scope={projectContext} onEditingChange={setContextEditing} locked={projectEditing || stepEditing} />}
-    {unit && !accessError && <QMSProjectPlanner key={JSON.stringify([tenantId,userId,unitId])} context={projectContext} project={project} onChange={changeProject} onAccessLost={invalidateAccess} onManageChange={setProjectCanManage} onMembersChange={setProjectMembers} onEditingChange={setProjectEditing} locked={stepEditing || contextEditing} journeyId={journey.id} />}
+    {unit && !accessError && <QMSContextRegister key={unitId} scope={projectContext} onEditingChange={setContextEditing} locked={projectEditing || stepEditing || objectiveEditing} />}
+    {unit && !accessError && snapshot?.unitId === unitId && snapshot.canReadContext && <QualityObjectives key={`objectives-${unitId}`} scope={projectContext}
+      onEditingChange={setObjectiveEditing} locked={projectEditing || stepEditing || contextEditing} />}
+    {unit && !accessError && <QMSProjectPlanner key={JSON.stringify([tenantId,userId,unitId])} context={projectContext} project={project} onChange={changeProject} onAccessLost={invalidateAccess} onManageChange={setProjectCanManage} onMembersChange={setProjectMembers} onEditingChange={setProjectEditing} locked={stepEditing || contextEditing || objectiveEditing} journeyId={journey.id} />}
     {editingProject && <p className="guide-inline-note" role="status">Save or cancel your draft before changing unit, project or step.</p>}
     {project && <p className="guide-inline-note">The saved project fixes this journey. Choose “Browse guides without a project” to explore another case.</p>}
     <div className="guide-case-heading"><h3>What brings you here?</h3><p>Six journeys, built around your starting point.</p></div>
@@ -248,7 +252,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
           <dl className="guide-outputs"><div><dt>Expected output</dt><dd>{step.expected}</dd></div><div><dt>Review before moving on</dt><dd>{step.doneWhen}</dd></div></dl>
           {step.limitation && <p className="guide-limitation"><Info aria-hidden="true" size={17} />{step.limitation}</p>}
 
-          {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
+          {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && !step.productGap}>
             <div className="guide-observation-heading"><h5 id="guide-observation-heading">Current unit observations</h5><span className={`guide-observation-badge${step.productGap ? " is-pending" : ""}`}>{observationLabel}</span></div>
             {step.productGap ? <p>{step.productGap}</p> : accessError ? <p>Records were cleared. {accessError === 401 ? "Sign in again to verify your session." : "Reload access to verify current responsibilities."}</p> : snapshotLoading ? <p role="status">Checking the selected unit’s current records…</p> : snapshotError ? <p role="status">The snapshot could not be verified. Refresh the snapshot to try again; previous observations have been cleared.</p> : <>

@@ -43,6 +43,7 @@ from pmc_api.qms_party_process_links import router as qms_party_process_links_ro
 from pmc_api.qms_party_risk_links import router as qms_party_risk_links_router
 from pmc_api.qms_project_references import router as qms_project_references_router
 from pmc_api.qms_projects import router as qms_projects_router
+from pmc_api.quality_objectives import router as quality_objectives_router
 from pmc_api.risk_links import router as risk_links_router
 from pmc_api.risks import router as risks_router
 from pmc_api.storage import object_storage_is_ready
@@ -105,6 +106,7 @@ app.include_router(training_sessions_router)
 app.include_router(company_storage_router)
 app.include_router(qms_access_router)
 app.include_router(qms_context_router)
+app.include_router(quality_objectives_router)
 app.include_router(qms_party_document_links_router)
 app.include_router(qms_party_evidence_links_router)
 app.include_router(qms_party_process_links_router)
