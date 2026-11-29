@@ -31,6 +31,16 @@ describe("customer journey guidance", () => {
     expect(observeGuideStep(step, null).kind).toBe("choose_unit");
   });
 
+  it("directs authorized users to the management register without completing the step", () => {
+    const step = journeys.flatMap(journey => journey.steps).find(step => step.id === "management-review")!;
+    expect(observeGuideStep(step, null).kind).toBe("choose_unit");
+    const scope = { canReadContext: false } as GuideSnapshot;
+    expect(observeGuideStep(step, scope).kind).toBe("restricted");
+    expect(observeGuideStep(step, { ...scope, canReadContext: true })).toMatchObject({
+      kind: "in_register", records: [], qualified: 0,
+    });
+  });
+
   it("never interprets existing demo or unrelated records as a completed project step", () => {
     const step = journeys[0].steps.find(step => step.resource === "implementations")!;
     const snapshot = { resources: { implementations: { kind: "loaded", limited: true, records: [{ id: "example", code: "DEMO", name: "Existing control", state: "implemented", qualified: true }] } } } as unknown as GuideSnapshot;

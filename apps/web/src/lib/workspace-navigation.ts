@@ -1,8 +1,10 @@
 export type WorkspaceId =
   | "overview"
   | "actions"
+  | "my-profile"
   | "implementation-guide"
   | "processes"
+  | "customer-requirements"
   | "documents"
   | "controls"
   | "internal-audits"
@@ -10,6 +12,10 @@ export type WorkspaceId =
   | "nonconformities"
   | "capa"
   | "organization"
+  | "company-control"
+  | "employees"
+  | "training"
+  | "company-storage"
   | "permissions"
   | "workflows"
   | "audit";
@@ -21,7 +27,7 @@ export type WorkspaceItem = {
   hash: string;
 };
 
-export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review";
+export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review" | "employee_training";
 
 export type WorkspaceTarget = {
   recordId: string;
@@ -33,7 +39,7 @@ export type WorkspaceTarget = {
 
 const targetKeys = ["pm_record", "pm_subrecord", "pm_source", "pm_unit", "pm_process"] as const;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review"]);
+const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review", "employee_training"]);
 
 export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
   {
@@ -41,6 +47,7 @@ export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
     items: [
       { id: "overview", label: "Overview", description: "Choose the work you need to do.", hash: "overview-heading" },
       { id: "actions", label: "Action center", description: "Prioritize assigned work and pending reviews.", hash: "action-center-heading" },
+      { id: "my-profile", label: "My profile", description: "View your account and appearance preference.", hash: "my-profile-heading" },
     ],
   },
   {
@@ -54,6 +61,7 @@ export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
     label: "Quality operations",
     items: [
       { id: "processes", label: "Processes", description: "Map and manage your processes.", hash: "process-title" },
+      { id: "customer-requirements", label: "Customer requirements", description: "Review what you can commit to and log customer communications.", hash: "customer-requirements-heading" },
       { id: "documents", label: "Documents", description: "Control revisions and release.", hash: "documents-heading" },
       { id: "controls", label: "Controls & evidence", description: "Implement controls and review evidence.", hash: "controls-heading" },
       { id: "internal-audits", label: "Internal audits", description: "Plan audit programs, schedules and responsibilities.", hash: "internal-audits-heading" },
@@ -70,6 +78,10 @@ export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
   {
     label: "Administration",
     items: [
+      { id: "company-control", label: "Company control", description: "Open the settings and governance for this company.", hash: "company-control-heading" },
+      { id: "employees", label: "Employee directory", description: "Manage employee profiles and organizational assignments.", hash: "employees-heading" },
+      { id: "training", label: "Employee training", description: "Manage courses, assign them to employees and record completions.", hash: "training-heading" },
+      { id: "company-storage", label: "Storage usage", description: "See recorded document storage for this company.", hash: "company-storage-heading" },
       { id: "organization", label: "Organization", description: "Units, assignments and scope.", hash: "organization-workspace-heading" },
       { id: "permissions", label: "Permissions", description: "Grant explicit QMS responsibilities.", hash: "qms-access-heading" },
       { id: "audit", label: "Audit trail", description: "Review recorded changes.", hash: "audit-heading" },
@@ -94,9 +106,11 @@ export function workspaceSectionsForContext(role: string, capabilities: Iterable
   const administration = role === "owner" || role === "admin";
   const assurance = administration || role === "auditor";
   const visible = (id: WorkspaceId) => {
-    if (id === "overview" || id === "actions" || id === "workflows" || id === "permissions") return true;
+    if (id === "overview" || id === "actions" || id === "my-profile" || id === "workflows" || id === "permissions") return true;
+    if (id === "company-control" || id === "employees" || id === "training" || id === "company-storage") return administration;
     if (id === "implementation-guide") return administration
       || assigned.includes("projects.read") || assigned.includes("context.read");
+    if (id === "customer-requirements") return assigned.includes("customer_requirements.read");
     if (id === "organization" || id === "audit") return assurance;
     return (capabilityFamilies[id] ?? []).some((prefix) => assigned.some((capability) => capability.startsWith(prefix)));
   };

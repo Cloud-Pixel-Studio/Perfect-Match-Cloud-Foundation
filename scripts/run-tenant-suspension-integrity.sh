@@ -25,10 +25,17 @@ for attempt in $(seq 1 20); do
 done
 (
   cd apps/api
+  tests=(tests/test_tenant_suspension_integrity.py tests/test_module_operability_http_integrity.py)
   uv run --no-sync alembic upgrade "${PMC_TEST_SCHEMA_REVISION:-head}"
   if [ "${PMC_TEST_SCHEMA_REVISION:-head}" = head ]; then
     uv run --no-sync alembic downgrade 0048_audit_competence
     uv run --no-sync alembic upgrade head
+    tests+=(tests/test_employee_directory_integrity.py tests/test_company_storage_integrity.py
+      tests/test_employee_training_integrity.py tests/test_training_session_integrity.py
+      tests/test_training_assessment_integrity.py tests/test_training_follow_up_integrity.py
+      tests/test_quality_objectives_integrity.py tests/test_management_review_integrity.py
+      tests/test_customer_requirement_integrity.py tests/test_operational_release_integrity.py
+      tests/test_design_development_integrity.py)
   fi
-  uv run --no-sync pytest -m tenant_suspension_integrity tests/test_tenant_suspension_integrity.py tests/test_module_operability_http_integrity.py "$@"
+  uv run --no-sync pytest -m tenant_suspension_integrity "${tests[@]}" "$@"
 )

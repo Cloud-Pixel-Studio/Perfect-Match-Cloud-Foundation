@@ -1,5 +1,113 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Diseño y desarrollo ISO 8.3 · 29 noviembre 2026
+- **Quality operations → Customer requirements → Design and development** conserva planificación, entradas, salidas, revisión, verificación y validación por versión. La aprobación exige una persona independiente y la versión vigente del requisito del cliente.
+- `0074_design_development` conserva la última aprobación durante un cambio. Una nueva base exige evaluar impacto, documentar acciones preventivas y repetir los controles. Pasaron 88 integraciones con PostgreSQL, 382 unitarias web, 45 recorridos con API simulada, Axe móvil, lint, tipos y compilación. Se comprobaron aplicación, reversión en vacío y veto a revertir con historial.
+- Código `CP-DESIGN-DEVELOPMENT-00-20261129T213323Z` cotejado. Base sintética `CP-DESIGN-DEVELOPMENT-DB-20261129T213323Z` restaurada en instancia aislada sobre `0073` con dos versiones de liberación y RLS forzada. Entrega en PR #70. Pendientes CI y demo.
+- Matriz ISO de 27 cláusulas principales, todas con apoyo parcial y ninguna con cobertura integral verificada. En 8.3 quedan vínculos directos a evidencias, responsables asignables por etapa, trazabilidad por requisito, diseños internos y transferencia a liberación.
+
+## Liberación ordinaria ISO 8.6 · 29 noviembre 2026
+- **Quality operations → Customer requirements → Delivery releases** registra entregas por unidad. Cada liberación conserva la versión aprobada del requisito, las etapas y sus criterios, resultados y referencias de evidencia. Solo una persona autorizada que no editó el borrador puede liberar.
+- `0073_operational_releases` bloquea liberaciones con verificaciones pendientes o fallidas, versiones sustituidas, cambios aprobados sin comunicación registrada y referencias de entrega duplicadas dentro del expediente. Pasaron 85 integraciones con PostgreSQL, 382 unitarias web, 43 recorridos de regresión y un recorrido de liberación con API simulada y Axe móvil. Pasaron lint, tipos y compilación.
+- Código `CP-OPERATIONAL-RELEASE-00-20261129T153143Z` cotejado. Base sintética `CP-OPERATIONAL-RELEASE-DB-20261129T153143Z` restaurada en instancia aislada sobre `0072` con dos versiones de requisito y RLS forzada. Entrega en PR #70. Pendientes CI y demo.
+- Matriz ISO de 27 cláusulas. 26 con apoyo parcial, 1 sin flujo específico y ninguna con cobertura integral verificada. Para 8.6 quedan concesiones, enlaces a evidencias y sincronización con la entrega. Siguiente prioridad propuesta: diseño y desarrollo (8.3).
+
+## Requisitos del cliente ISO 8.2 · 29 noviembre 2026
+- **Quality operations → Customer requirements** registra solicitudes por unidad y distingue lectura, preparación y revisión. La aprobación independiente exige documentar la capacidad de entrega, los cinco temas de requisito y la fuente. Si la solicitud fue verbal, debe constar la confirmación de esa versión exacta.
+- `0072_customer_requirements` conserva decisiones y comunicaciones, mantiene visible la última aprobación durante un cambio y muestra si se registró su comunicación. Se comprobó el aislamiento, la concurrencia y el veto a revertir con historial. Pasaron 82 integraciones, 382 unitarias web, 43 recorridos con API simulada, Axe móvil, lint, tipos y compilación.
+- Respaldo de código `CP-CUSTOMER-REQUIREMENTS-00-20261129T050420Z` cotejado. Respaldo sintético `CP-CUSTOMER-REQUIREMENTS-DB-20261129T050420Z` restaurado en instancia aislada sobre `0071` con dos versiones de acta y RLS forzada. Entrega en PR #70. Pendientes CI y validación en la demo.
+- Matriz ISO de 27 cláusulas. 25 con apoyo parcial, 2 sin flujo específico y ninguna con cobertura integral verificada. Quedan vínculos documentales, órdenes y acuses. Siguiente prioridad propuesta: liberación de productos y servicios (8.6).
+
+## Revisión por la dirección ISO 9.3 · 28 noviembre 2026
+- **Implementation guide → Management reviews** registra actas por unidad, con 14 temas de entrada, tres clases de decisión, evaluación de dirección y próxima revisión. Conserva borradores, versiones y autor. La aprobación exige acta completa y permiso de revisión. Quienes participaron en el borrador quedan excluidos de esa aprobación.
+- `0071_management_reviews` protege el aislamiento de empresa y unidad, impide alterar el acta aprobada y bloquea una reversión con historial. Pasaron 79 pruebas de integración en el conjunto de empresa y 202 en el de procesos. Se corrigió el fixture de procesos para incluir las tablas de formación que referencian revisiones documentales. Pasaron 381 unitarias web, 28 recorridos con API simulada, Axe a 375 px en actas, lint, tipos y compilación.
+- Respaldo de código `CP-MANAGEMENT-REVIEW-00-20261129T021756Z` cotejado. Respaldo de BD sintética `CP-MANAGEMENT-REVIEW-DB-20261129T021756Z` restaurado sobre `0070` en otra instancia. Entrega en PR #70. Pendientes CI remota y validación en la demo.
+- Matriz ISO de 27 cláusulas principales. 24 con apoyo parcial, 3 sin flujo específico y ninguna con cobertura integral verificada. Para 9.3 quedan vínculos a evidencia, seguimiento de compromisos y consolidación entre unidades. Siguiente módulo propuesto: requisitos del cliente (8.2).
+
+## Objetivos de calidad ISO 6.2 · 28 noviembre 2026
+- **Implementation guide → Quality objectives** permite planificar por unidad y registrar mediciones. Cada lectura conserva la meta y versión con la que se evaluó. Cambios y retiros conservan el historial y el actor en bitácora. Lectura y gestión siguen los permisos de contexto de la unidad.
+- `0070_quality_objectives` pasó aplicación y reversión en vacío, y vetó revertir con historial. Pasaron 162 pruebas generales de API, 76 de integración con PostgreSQL, 380 unitarias web, 27 recorridos con API simulada y compilación. Se comprobaron permisos, mediciones históricas, reintentos y accesibilidad del registro a 375 px.
+- Respaldo de código `CP-QUALITY-OBJECTIVES-00-20261129T010411Z` cotejado. Respaldo sintético `CP-QUALITY-OBJECTIVES-DB-20261129T010411Z` restaurado en otra instancia sobre `0069`. Entrega en el PR #70. Pendiente validar en la demo.
+- Mapa ISO de 27 cláusulas principales. 23 con apoyo parcial, 4 sin flujo específico y ninguna con cobertura integral verificada. Siguiente prioridad propuesta: revisión por la dirección (9.3), seguida de requisitos del cliente (8.2), liberación (8.6) y diseño y desarrollo (8.3).
+
+## Vencimientos y acuses documentados · 28 noviembre 2026
+- **Employee training → Follow-up** muestra asignaciones y competencias vencidas, de hoy y próximas, y acuses pendientes de asignaciones abiertas. El horizonte inicial de 30 días es ajustable. Los resultados llevan a la asignación. La última evaluación por fecha, empleado y curso en la unidad actual determina la vigencia.
+- `0069_training_acknowledgments` guarda un acuse documental por asignación con fecha, actor y revisión exacta. Los administradores pueden ver si existe un acuse y solo quienes tienen permiso documental de la unidad pueden consultar el respaldo. Pasaron 162 pruebas generales de API, 74 del conjunto con PostgreSQL, 379 unitarias web, once recorridos con API simulada y compilación. Se verificaron rechazo de acuses sin PDF y duplicados, permisos, reversión con y sin datos y Axe a 375 px en ambos temas.
+- Respaldo de código `CP-TRAINING-FOLLOW-UP-00-20261129T003928Z` cotejado. Respaldo sintético `CP-TRAINING-FOLLOW-UP-DB-20261129T003928Z` restaurado con evaluación y revisión en `0068`. Entrega en el PR #70. Pendientes confirmación por el propio empleado, avisos fuera del panel, delegación por unidad y validación en la demo.
+
+## Evaluación de competencias con evidencia · 28 noviembre 2026
+- **Assignments → Competence history** registra evaluaciones de una asignación completada, con método, resultado, hallazgos, evaluador, fecha y vigencia opcional. Conserva la revisión PDF exacta y su huella. La historia solo se agrega y exige permiso de lectura documental de la unidad de la evaluación.
+- `0068_training_assessments` pasó reversión sin evaluaciones y bloqueó la reversión con datos. Pasaron 162 pruebas generales de API, 72 del conjunto con PostgreSQL, 379 unitarias web, diez recorridos con API simulada y compilación. Se comprobaron reemplazo de revisión, revocación de acceso, separación entre empresas y Axe en ambos temas a 375 px.
+- Respaldo de código `CP-TRAINING-COMPETENCE-00-20261128T182517Z` cotejado. Respaldo sintético `CP-TRAINING-COMPETENCE-DB-20261128T182517Z` restaurado con una sesión y su asistencia en `0067`. Entrega en el PR #70. Pendientes avisos de vencimiento, acuses, delegación por unidad y validación en la demo.
+
+## Sesiones y asistencia · 28 noviembre 2026
+- **Employee training → Sessions** permite programar, reprogramar y cancelar sesiones e inscribir a empleados activos con una asignación abierta del curso. La asistencia registra presente, ausente o excusado. El cierre conserva la lista y la bitácora, con finalización individual en **Assignments**.
+- `0067_training_sessions` aísla empresas en PostgreSQL, evita inscripciones duplicadas y exige marcar a todos los inscritos antes de cerrar. Pasaron 162 pruebas generales de API, 70 del conjunto con PostgreSQL, 379 unitarias web, nueve recorridos con API simulada, Axe a 375 px en ambos temas y compilación. Se verificó reversión sin sesiones y el veto al existir datos.
+- Respaldo de código `CP-TRAINING-SESSIONS-00-20261128T160354Z` cotejado. Respaldo sintético `CP-TRAINING-SESSIONS-DB-20261128T160354Z` restaurado sobre `0066`. Entrega en el PR #70. Pendientes evaluación de competencias, evidencias, avisos, delegación y validación en la demo.
+
+## Catálogo y asignaciones de formación · 28 noviembre 2026
+- **Control de empresa → Employee training** permite gestionar el catálogo, asignar a empleados activos con fecha límite opcional y registrar la finalización o cancelación. **View training** en la ficha filtra por empleado. Las asignaciones conservan código y título originales, y las acciones quedan en bitácora con el actor.
+- `0066_employee_training` aplica aislamiento en PostgreSQL y permite repetir cursos tras cerrar la asignación anterior. Pasaron 162 pruebas generales de API, 68 del conjunto con PostgreSQL, 379 unitarias web, ocho recorridos con API simulada y compilación. Se verificó el flujo móvil a 375 px en ambos temas, la reversión sin datos de formación y el veto al existir registros.
+- Respaldo de código `CP-TRAINING-00-20261128T113803Z` cotejado. Respaldo sintético `CP-TRAINING-DB-20261128T113828Z` restaurado y comprobado sobre `0065`. Entrega en el PR #70. Pendientes sesiones, asistencia, evaluación, evidencias, avisos, delegación y validación en la demo.
+
+## Fotos privadas del directorio · 28 noviembre 2026
+- **Control de empresa → Employee directory** permite cargar, reemplazar y retirar fotos de ficha. Propietarios y administradores de la empresa activa pueden verlas. ClamAV debe aprobar la entrada y el servidor guarda solo el JPEG reducido sin metadatos de origen. La bitácora identifica el actor y el cambio. Archivar conserva la foto.
+- `0065_employee_portraits` aplica el mismo cupo a PDFs limpios y fotos. PostgreSQL confirma foto, consumo y bitácora juntos y protege contra cargas concurrentes. Pasaron 162 pruebas de API generales, 66 del conjunto con PostgreSQL, 379 unitarias web, siete recorridos del centro de control con API simulada y compilación. El retrato pasó Axe en ambos temas a 375 px. Se comprobó reversión sin fotos y veto al existir una.
+- Respaldo de código `CP-EMPLOYEE-PHOTO-00-20261128T104614Z` cotejado. Respaldo de BD sintética `CP-EMPLOYEE-PHOTO-DB-20261128T104702Z` restaurado en una instancia aparte y verificado sobre `0064`. Entrega en el PR #70. Pendiente verificar ClamAV y el recorrido completo en la demo, además de formación y delegación por unidad.
+
+## Conciliación de PDFs privados · 28 noviembre 2026
+- Comando interno de solo lectura para una empresa. Compara revisiones con objetos privados y reporta archivos ausentes, diferencias de tamaño, claves inválidas o duplicadas y objetos antiguos sin referencia. Los objetos recientes se cuentan aparte. Un acceso denegado interrumpe el informe. El detalle opcional se guarda con permisos `0600`.
+- Pasaron 162 pruebas de la suite general y 62 del conjunto de almacenamiento y límites de empresa con PostgreSQL desechable y S3 simulado. Se verificaron aislamiento, rol de inventario, paginación y protección del informe. Pasaron Ruff y mypy. Respaldo incremental cifrado `CP-PDF-RECONCILIATION-00-20261128T103516Z` descifrado y cotejado. Entrega en el PR #70. Pendientes la prueba con la identidad del almacén de la demo, la ejecución periódica y otros tipos de archivos.
+
+## Aplicación del cupo en cargas de PDF · 28 noviembre 2026
+- `0064_document_storage_quota` exige que el PDF quepa en la cuota aprobada antes de guardar y verifica nuevamente al actualizar el total. La carga y los ajustes de cuota se coordinan por empresa. El rechazo conserva el borrador y las descargas autorizadas. Una confirmación de BD incierta conserva el objeto privado para evitar pérdida de un archivo registrado. Reconciliación y otros cargadores siguen pendientes.
+- Pasaron 62 pruebas backend, 377 unitarias web y 23 recorridos de navegador con API simulada. Se probó concurrencia, rechazo de un lote sobre cuota, reducción de capacidad y reversión sin alterar datos. Respaldo de código `CP-PDF-STORAGE-GUARD-00-20261128T101215Z` cotejado y respaldo independiente de BD sintética `CP-PDF-STORAGE-GUARD-DB-20261128T101240Z` restaurado. Entrega en el PR #70.
+
+## Cuota contratada y avisos de almacenamiento · 28 noviembre 2026
+- `0063_company_storage_allowance` registra cuotas aprobadas por empresa desde operaciones autorizadas. Conserva versiones, identidad de la conexión y referencia de aprobación. Los reintentos idénticos no duplican registros. El panel muestra lo contratado, los MB disponibles según PDFs y avisos al 80 %, 90 % y al agotar o superar la cuota. Las cargas todavía no se bloquean.
+- Pasaron 52 pruebas backend, incluidas 43 con PostgreSQL, y 21 recorridos con API simulada. Se verificaron simultaneidad, aislamiento, límites y rechazo de una reversión con historial. Respaldo cifrado `CP-STORAGE-ALLOWANCE-00-20261128T091747Z` cotejado y respaldo independiente de BD sintética `CP-STORAGE-ALLOWANCE-DB-20261128T091818Z` restaurado. Entrega en el PR #70.
+
+## Prioridad permanente de seguridad · 28 noviembre 2026
+- El usuario estableció la integridad de los datos de clientes como prioridad. La regla queda en `AGENTS.md` y exige sostener el aislamiento entre empresas, los permisos, la trazabilidad y la recuperación verificable según el riesgo del cambio.
+- Respaldo incremental cifrado `CP-DATA-INTEGRITY-POLICY-00-20261128T083322Z` cotejado sobre el respaldo del medidor.
+
+## Medidor de almacenamiento documental · 28 noviembre 2026
+- **Control de empresa → Storage usage** muestra MB, bytes y número de PDFs limpios registrados, incluidas revisiones retenidas. Solo owner/admin de la empresa activa. El agregado con RLS forzado conserva los permisos documentales existentes. La capacidad contractual se muestra pendiente y todavía no limita cargas.
+- `0062_company_document_storage` pasó reversión y reconstrucción sobre tres revisiones existentes. Pasaron 41 integraciones PostgreSQL, 377 unitarias web y 20 recorridos de navegador con API simulada. Se verificaron 320 px en ambos temas, cargas concurrentes y rollback. Respaldo de código `CP-STORAGE-METER-00-20261128T082448Z` cotejado y respaldo independiente de BD sintética `CP-STORAGE-METER-DB-20261128T082449Z` restaurado. Entrega en el PR #70.
+
+## Asistente para elegir plan · 27 noviembre 2026
+- Comparados Qualio, Greenlight Guru, monday.com y Jira en sus fuentes oficiales. `/products/plans` estima la menor cuota propuesta usando los MB declarados, detecta seats adicionales en Básico y permite solicitar cotización por encima de 250 000 MB. El resumen editable conserva el cálculo y pide cotizar por separado los costos recurrentes y los servicios únicos. Las cuotas operativas y los precios comerciales siguen pendientes.
+- Respaldo incremental cifrado `CP-PLAN-GUIDE-00-20261128T032356Z` verificado sobre el respaldo `CP-STORAGE-DISCLOSURE-00-20261128T015114Z`. Pasaron 377 unitarias web, 6 recorridos de Productos, Axe con resultado visible a 320 px en ambos temas y dos comparaciones de escritorio. Entrega en la rama del PR #70.
+
+## Transparencia de los planes · 27 noviembre 2026
+- Productos enlaza a `/products/plans`, con cuotas propuestas, reglas de uso, respaldo incluido y ampliación autorizada. El plan elegido pasa al resumen descargable y al correo preparado para revisión. La guía comercial tiene los campos del anexo por empresa. Cuotas operativas, medición y tarifas finales siguen pendientes.
+- Respaldo cifrado `CP-STORAGE-DISCLOSURE-00-20261128T015114Z` descifrado y cotejado. Pasaron lint, tipos, compilación, 362 unitarias y 5 recorridos de Productos, con Axe a 320 px en ambos temas. Escritorio claro/oscuro pasó. Las referencias visuales móvil y tablet ya fallaban en `96f2731`; el cotejo de píxeles confirmó que el nuevo cambio en la página existente se limita a la navegación. Entrega en el PR #70.
+
+## Almacenamiento por empresa y plan · 27 noviembre 2026
+- El usuario pidió que el almacenamiento por empresa esté incluido en el precio. Propuesta en `docs/product/COMPANY_STORAGE_PLANS.md`: Básico 5 000 MB, Equipo 25 000 MB, Profesional 100 000 MB, Empresarial 250 000 MB. Cuotas y precios finales pendientes de aprobación. Se preserva el Básico con una empresa, 3 seats y 1 addon ISO.
+- El tarifario oficial de S3 Virginia se cotejó con el modelo de costo. Se documentaron revisiones, fotos, evidencias, alertas, ampliaciones y reserva atómica de capacidad. Medición, cuotas efectivas y precios finales siguen pendientes. Respaldo cifrado de código `CP-STORAGE-PLANS-00-20261128T012632Z` descifrado y cotejado.
+
+## Directorio de trabajadores persistente · 27 noviembre 2026
+- **Control de empresa → Employee directory** permite a propietarios y administradores buscar, crear, editar, archivar y restaurar fichas por unidad. Guarda nombre y cargo sin crear cuenta ni consumir seat. La API fija la empresa en la ruta y en la sesión. PostgreSQL exige empresa activa y RLS. La bitácora conserva actor, fecha y campos modificados sin copiar nombres ni cargos.
+- Migración `0061_employee_directory`: regresión desde `0048`, reversión en vacío y veto con un registro existente. Respaldo cifrado de código `CP-EMPLOYEE-DIRECTORY-00-20261128T011252Z` cotejado. Respaldo separado de BD sintética `CP-EMPLOYEE-DIRECTORY-DB-20261128T012119Z` restaurado y verificado con ficha, bitácora y RLS.
+- Pasaron 38 integraciones en PostgreSQL desechable, 361 unitarias web y 16 recorridos en Chromium con API simulada. La ficha pasó Axe en ambos temas a 375 px. Entrega en la rama del PR #70. Quedan pendientes fotos privadas persistentes, formación y delegación por unidad. La demo AWS sigue en la versión anterior.
+
+## Retratos en fichas de Personas · 27 noviembre 2026
+- Respaldo cifrado `CP-EMPLOYEE-PROFILES-00-20261128T010247Z` descifrado y cotejado, con bundle Git verificado.
+- La vista de diseño de Personas muestra tres retratos ficticios, un visor ampliado y un resumen individual de formación. El formulario permite cargar y reemplazar la foto de ejemplo con validación local de formato y dimensiones.
+- Pasaron lint, TypeScript, compilación, 361 pruebas unitarias y 15 recorridos en Chromium. Se comprobó teclado y Axe en el visor, ambos temas a 375 px y ausencia de desplazamiento horizontal a 320 px. Entrega en la rama del PR #70. Empleados y fotos permanecen en memoria en la vista previa.
+
+## Nombres visibles de los paneles · 27 noviembre 2026
+- El usuario pidió quitar «SaaS» de la interfaz. Se aplicó en el panel de Operación de plataforma, la guía de implementación y el catálogo visual. La descarga de la presentación usa `product-overview.png` y conserva su dirección anterior.
+- Respaldo cifrado `CP-PLATFORM-LABELS-00-20261128T005546Z` descifrado y cotejado. Pasaron 361 unitarias web y 15 recorridos de paneles, guías y catálogo visual. Vista local actualizada. Entrega en la rama del PR #70.
+
+## Paneles de empresa, plataforma y Personas · 27 noviembre 2026
+- Rama `codex/company-control-design` sobre `0884184` y base remota PR #69. Respaldo cifrado `CP-CONTROL-CENTERS-00-20261128T000021Z` descifrado y comparado, con bundle Git verificado.
+- Mi perfil y Control de empresa están integrados en el panel autenticado. Control de empresa aparece para propietarios y administradores y abre las áreas operativas existentes.
+- Revisado `pm_qms_people` de Odoo. La vista de diseño permite ensayar fichas con foto, cursos y asignaciones, personalización de empresa y una consola de operación del SaaS. Usa datos sintéticos en memoria y devuelve 404 por defecto. El diseño separa ficha laboral, cuenta de login y seat.
+- Verificación local web: 361 unitarias, lint, TypeScript, compilación y 18 recorridos con API simulada. Se comprobó acceso por rol, cierre por defecto y accesibilidad básica de la vista de Personas a 375 px en ambos temas.
+- Pendientes persistencia y permisos de Personas y formación, fotos privadas, personalización del tenant y consola interna con autoridad de plataforma. La demo de AWS conserva su versión anterior.
+
 ## Identificación de autores y aprobadores · 27 noviembre 2026
 - Respaldo cifrado `CP-QMS-HISTORY-ACTORS-00-20261127T232738Z` sobre `7c7226a`, descifrado y comparado, con bundle Git verificado.
 - El historial de contexto, partes interesadas y alcance identifica al actor en cada versión. Distingue creación, edición, revisión, aprobación del alcance y retiro. El actor conserva su ID y, con `0060_context_revision_actor`, su nombre al momento de la acción. Las versiones antiguas marcan el nombre del perfil actual si está disponible o muestran el ID original.

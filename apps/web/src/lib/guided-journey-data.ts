@@ -2,7 +2,7 @@ export type GuideResource = "processes" | "documents" | "implementations" | "ris
 export type GuideUnit = { id: string; code: string; name: string };
 export type GuideRecord = { id: string; code: string; name: string; state: string; qualified: boolean };
 export type ResourceObservation = { kind: "loaded"; records: GuideRecord[]; limited: boolean } | { kind: "restricted" | "unavailable" };
-export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; resources: Record<GuideResource, ResourceObservation> };
+export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; resources: Record<GuideResource, ResourceObservation> };
 export class GuideAccessError extends Error {
   constructor(public status: number) { super("The guide context could not be verified."); this.name = "GuideAccessError"; }
 }
@@ -17,7 +17,10 @@ const invalid = () => new GuideAccessError(409);
 const unavailable = () => new Error("Guide data could not be verified.");
 const documentCapabilities = ["documents.read", "documents.author", "documents.review", "documents.approve", "documents.release", "documents.obsolete"];
 const contextCapabilities = ["context.read", "context.manage", "context.review"];
-const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage"]);
+const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage",
+  "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review",
+  "product_releases.read", "product_releases.manage", "product_releases.authorize",
+  "design_development.read", "design_development.manage", "design_development.approve"]);
 
 function checkAbort(signal?: AbortSignal): void {
   if (signal?.aborted) throw new DOMException("The guide read was cancelled.", "AbortError");
@@ -144,5 +147,5 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   }
   await checkIdentity(context.tenantId, context.userId, signal, request);
   checkAbort(signal);
-  return { ...context, fetchedAt: new Date().toISOString(), resources: observations };
+  return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"), resources: observations };
 }

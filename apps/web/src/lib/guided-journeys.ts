@@ -4,7 +4,7 @@ import type { GuideRecord, GuideResource, GuideSnapshot } from "./guided-journey
 export type GuideStep = {
   id: string; title: string; why: string; instructions: string[];
   expected: string; doneWhen: string; resource?: GuideResource;
-  workspace?: WorkspaceId; productGap?: string; limitation?: string;
+  workspace?: WorkspaceId; productGap?: string; limitation?: string; unitRegister?: "management-reviews";
 };
 export type GuideJourney = {
   id: "initial" | "improve" | "transition" | "migrate" | "audit" | "expand";
@@ -73,12 +73,15 @@ const normative = pending("normative-profile", "Confirm the standard, edition an
   "A reviewed versioned profile and an applicability matrix for the project.",
   "The authorized profile has been released and the project's applicability decisions are reviewed.",
   "Versioned ISO profiles, requirement mappings and project applicability are not implemented. This guide cannot approve an ISO profile.");
-const management = pending("management-review", "Review performance and management decisions",
-  "Preparation includes performance, resources and leadership decisions, not only a collection of documents.",
-  ["Identify the objectives, measurements, training needs and management review inputs relevant to this project.", "Review unresolved gaps and decisions with the accountable leadership before accepting a readiness conclusion."],
-  "Traceable performance information, competence support and management review decisions.",
-  "The required inputs have been evaluated and leadership has recorded decisions and follow-up responsibilities.",
-  "The integrated objectives, KPI, training and management review workflows are not implemented. Do not mark this stage complete from unrelated records.");
+const management: GuideStep = {
+  id: "management-review", title: "Review performance and management decisions",
+  why: "Review performance, resources and strategic alignment with the people accountable for the quality system.",
+  instructions: ["Identify the objectives, measurements, training needs and management review inputs relevant to this project.", "Use Management reviews for the selected unit to record leadership decisions and preserve independently approved minutes."],
+  expected: "Traceable performance information, competence support and management review decisions.",
+  doneWhen: "The required inputs have been evaluated and leadership has recorded decisions and follow-up responsibilities.",
+  unitRegister: "management-reviews",
+  productGap: "Linking the unit register with a project, source evidence, consolidated metrics and tracked follow-up remains pending.",
+};
 const execution = pending("execute-audit", "Execute the audit and follow up findings",
   "Planning and readiness diagnostics must remain separate from an executed audit and its conclusions.",
   ["Identify the evidence and findings workflow needed for the planned evaluation.", "When execution is available, record findings, follow-up actions and an independently reviewed report through its authorized workflow."],
@@ -89,7 +92,7 @@ const execution = pending("execute-audit", "Execute the audit and follow up find
 export const journeys: GuideJourney[] = [
   { id: "initial", title: "Build a QMS from the beginning", summary: "Establish the working structure, controlled information and evidence for a new quality system.", outcome: "A reviewed implementation baseline and a documented preparation decision; not automatic ISO certification.", steps: [
     processes, normative, documents, implementations, risks,
-    pending("people-and-performance", "Prepare people, objectives and measurements", "The system needs competent people, resources and evidence of its performance.", ["Identify who performs and reviews each activity and the support they need.", "Define measurable objectives and how their results will be reviewed; list missing training or measurement capability."], "Defined objectives, competence needs, resources and measurement responsibilities.", "Competence and performance information have been reviewed with evidence and accountable owners.", "Integrated training, objectives and KPI workflows are not implemented; their completion cannot be verified here."),
+    pending("people-and-performance", "Prepare people, objectives and measurements", "The system needs competent people, resources and evidence of its performance.", ["Identify who performs and reviews each activity and the support they need.", "Open Quality objectives in this guide and record a measurable plan. Use Employee training to record competence and its evidence."], "Defined objectives, competence needs, resources and measurement responsibilities.", "Competence and performance information have been reviewed with evidence and accountable owners.", "This journey still needs a consolidated review of objectives, KPI results and training evidence."),
     audits, management,
   ] },
   { id: "improve", title: "Improve an existing quality system", summary: "Understand the current system, preserve working records and address the changes that matter.", outcome: "A controlled improvement with reviewed impact, supporting records and an accepted new baseline.", steps: [
@@ -109,7 +112,7 @@ export const journeys: GuideJourney[] = [
     pending("source-inventory", "Inventory the source information and files", "The migration scope determines what can be validated and what must remain as historical reference.", ["List record types, files, relationships, source identifiers and owners in the current system.", "Classify duplicates, incomplete records, restrictions and information that must not be imported as an approval."], "An owned source inventory with quality and retention decisions.", "The customer has agreed the inventory, mappings, exclusions and historical treatment.", "Customer migration inventories, external identifiers and mapping workspaces are not implemented."),
     processes,
     pending("trial-import", "Validate mappings and rehearse the import", "A rehearsal must detect relationship and file problems before a controlled migration.", ["Prepare mappings and recoverable backups, then validate a copy in an isolated environment.", "Compare record counts, relationships and file hashes and resolve errors before requesting import authorization."], "A reviewed rehearsal report, recovery procedure and accepted mappings.", "The isolated rehearsal and restoration have been validated and the import is explicitly authorized.", "Commercial batch validation, preview, trial import and migration authorization are not implemented. Demo seed scripts are not a customer importer."),
-    { ...documents, id: "manual-document-entry", title: "Review document handling in the target QMS", instructions: ["Inspect how individual documents and PDF revisions are created and reviewed in the target scope.", "Keep original approvals and authorship as identified historical support; do not recreate them as actions performed by a current SaaS user."], limitation: "Individual document upload is available. Existing target records do not prove that a source migration or its history was validated." },
+    { ...documents, id: "manual-document-entry", title: "Review document handling in the target QMS", instructions: ["Inspect how individual documents and PDF revisions are created and reviewed in the target scope.", "Keep original approvals and authorship as identified historical support; do not record them as new actions by a user in this workspace."], limitation: "Individual document upload is available. Existing target records do not prove that a source migration or its history was validated." },
     implementations,
     pending("reconcile-migration", "Reconcile information and accept the migration", "A technically completed load can still lose relationships, versions or historical context.", ["Reconcile the agreed inventory against imported records and files, including errors and exceptions.", "Review provenance and access, obtain customer acceptance and retain the source and recovery evidence according to the agreed plan."], "A reconciled migration report with reviewed exceptions, provenance and acceptance.", "The customer has accepted the reconciled result and the approved retention and recovery requirements are met.", "Historical import, cross-module reconciliation and customer migration acceptance are not implemented."),
   ] },
@@ -128,7 +131,7 @@ export const journeys: GuideJourney[] = [
 ];
 
 export type GuideStepObservation = {
-  kind: "feature_pending" | "choose_unit" | "loaded" | "restricted" | "unavailable";
+  kind: "feature_pending" | "choose_unit" | "in_register" | "loaded" | "restricted" | "unavailable";
   records: GuideRecord[]; qualified: number; limited: boolean; message: string;
 };
 const recordedSignals: Record<GuideResource, string> = {
@@ -144,7 +147,12 @@ const recordedSignals: Record<GuideResource, string> = {
 /** Observations describe existing records, never completion of a project or ISO requirement. */
 export function observeGuideStep(step: GuideStep, snapshot: GuideSnapshot | null): GuideStepObservation {
   const empty = { records: [], qualified: 0, limited: false };
-  if (step.productGap) return { ...empty, kind: "feature_pending", message: step.productGap };
+  if (snapshot && step.unitRegister === "management-reviews") {
+    return snapshot.canReadContext
+      ? { ...empty, kind: "in_register", message: "Open Management reviews above to inspect the minutes for the selected unit." }
+      : { ...empty, kind: "restricted", message: "The selected unit requires context read access to open Management reviews." };
+  }
+  if (step.productGap && !step.unitRegister) return { ...empty, kind: "feature_pending", message: step.productGap };
   if (!snapshot || !step.resource) return { ...empty, kind: "choose_unit", message: "Choose an organizational unit to inspect the records you are authorized to read." };
   const resource = snapshot.resources[step.resource];
   if (resource.kind !== "loaded") return { ...empty, kind: resource.kind, message: resource.kind === "restricted" ? "A required read responsibility is not assigned in this unit. No absence or completion is inferred." : "The records could not be verified. No absence or completion is inferred." };

@@ -11,9 +11,54 @@ from sqlalchemy.orm import Session
 from pmc_api.models import AuditEvent
 
 AUDIT_SCHEMA_VERSION = 1
+EMPLOYEE_ACTIONS = {
+    f"employee.{action}": "employee_profile"
+    for action in ("created", "updated", "archived", "restored")
+}
+TRAINING_ACTIONS = {
+    **{
+        f"training_course.{action}": "training_course"
+        for action in ("created", "updated", "archived", "restored")
+    },
+    **{
+        f"training_assignment.{action}": "training_assignment"
+        for action in ("created", "completed", "cancelled")
+    },
+    **{
+        f"training_session.{action}": "training_session"
+        for action in ("created", "rescheduled", "closed", "cancelled")
+    },
+    **{
+        f"training_attendance.{action}": "training_attendance"
+        for action in ("enrolled", "recorded")
+    },
+    "training_assessment.recorded": "training_assessment",
+    "training_acknowledgment.recorded": "training_acknowledgment",
+}
 QMS_CONTEXT_ACTIONS = {
     f"qms_context.{action}": "qms_context_record"
     for action in ("created", "updated", "reviewed", "retired")
+}
+QUALITY_OBJECTIVE_ACTIONS = {
+    "quality_objective.created": "quality_objective",
+    "quality_objective.revised": "quality_objective",
+    "quality_objective.measured": "quality_objective_measurement",
+}
+MANAGEMENT_REVIEW_ACTIONS = {
+    f"management_review.{action}": "management_review"
+    for action in ("created", "revised", "approved")
+}
+CUSTOMER_REQUIREMENT_ACTIONS = {
+    f"customer_requirement.{action}": "customer_requirement"
+    for action in ("created", "revised", "approved", "returned", "communication_recorded")
+}
+OPERATIONAL_RELEASE_ACTIONS = {
+    f"product_release.{action}": "operational_release"
+    for action in ("created", "revised", "authorized", "cancelled")
+}
+DESIGN_DEVELOPMENT_ACTIONS = {
+    f"design_development.{action}": "design_development"
+    for action in ("created", "revised", "approved", "returned")
 }
 QMS_PROJECT_ACTIONS = {
     **{
@@ -702,12 +747,19 @@ def _record(
 ) -> AuditEvent:
     expected_resource = {
         **ORGANIZATION_ACTIONS,
+        **EMPLOYEE_ACTIONS,
+        **TRAINING_ACTIONS,
         **WORKFLOW_ACTIONS,
         **QMS_ACCESS_ACTIONS,
         **INTERNAL_AUDIT_ACTIONS,
         **PROCESS_ACTIONS,
         **QMS_PROJECT_ACTIONS,
         **QMS_CONTEXT_ACTIONS,
+        **QUALITY_OBJECTIVE_ACTIONS,
+        **MANAGEMENT_REVIEW_ACTIONS,
+        **CUSTOMER_REQUIREMENT_ACTIONS,
+        **OPERATIONAL_RELEASE_ACTIONS,
+        **DESIGN_DEVELOPMENT_ACTIONS,
         **QMS_PROJECT_REFERENCE_ACTIONS,
         **CONTROL_ACTIONS,
         **RISK_ACTIONS,
@@ -891,6 +943,243 @@ def _workflow_builder(action: str) -> Callable[..., AuditEvent]:
         return _record_workflow(db, action=action, **kwargs)  # type: ignore[arg-type]
 
     return record
+
+
+def record_employee(
+    db: Session,
+    *,
+    action: str,
+    fields: list[str],
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    old_values: dict[str, object] | None,
+    new_values: dict[str, object],
+) -> AuditEvent:
+    allowed = {"unit_id", "status", "row_version"}
+    for value in (old_values, new_values):
+        if value is not None and set(value) != allowed:
+            raise AuditPayloadError("employee audit payload fields are invalid")
+    if not set(fields).issubset({"full_name", "job_title", "unit_id", "status", "portrait"}):
+        raise AuditPayloadError("employee audit changes are invalid")
+    return _record(
+        db,
+        action=action,
+        resource_type="employee_profile",
+        metadata={"profile_fields": fields},
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        old_values=old_values,
+        new_values=new_values,
+    )
+
+
+def record_training(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    old_values: dict[str, object] | None,
+    new_values: dict[str, object],
+) -> AuditEvent:
+    resource_type = TRAINING_ACTIONS.get(action)
+    allowed = {
+        "status",
+        "row_version",
+        "course_id",
+        "employee_id",
+        "due_on",
+        "completed_on",
+        "session_id",
+        "assignment_id",
+        "starts_at",
+        "ends_at",
+        "acknowledged_on",
+    }
+    if resource_type is None or any(
+        payload is not None and not payload.keys() <= allowed
+        for payload in (old_values, new_values)
+    ):
+        raise AuditPayloadError("training audit fields are invalid")
+    return _record(
+        db,
+        action=action,
+        resource_type=resource_type,
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        old_values=old_values,
+        new_values=new_values,
+    )
+
+
+def record_quality_objective(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    objective_id: UUID,
+    unit_id: UUID,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=QUALITY_OBJECTIVE_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={
+            "objective_id": str(objective_id),
+            "unit_id": str(unit_id),
+            "row_version": row_version,
+        },
+    )
+
+
+def record_management_review(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    unit_id: UUID,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=MANAGEMENT_REVIEW_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={"unit_id": str(unit_id), "row_version": row_version},
+    )
+
+
+def record_customer_requirement(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    unit_id: UUID,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=CUSTOMER_REQUIREMENT_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={"unit_id": str(unit_id), "row_version": row_version},
+    )
+
+
+def record_operational_release(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    unit_id: UUID,
+    requirement_id: UUID,
+    source_version: int,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=OPERATIONAL_RELEASE_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={
+            "unit_id": str(unit_id),
+            "requirement_id": str(requirement_id),
+            "source_version": source_version,
+            "row_version": row_version,
+        },
+    )
+
+
+def record_design_development(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    unit_id: UUID,
+    requirement_id: UUID,
+    source_version: int,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=DESIGN_DEVELOPMENT_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={
+            "unit_id": str(unit_id),
+            "requirement_id": str(requirement_id),
+            "source_version": source_version,
+            "row_version": row_version,
+        },
+    )
 
 
 def record_qms_context(db: Session, **kwargs: object) -> AuditEvent:

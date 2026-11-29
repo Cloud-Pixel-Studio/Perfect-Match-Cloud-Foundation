@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -22,6 +25,154 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class Base(DeclarativeBase):
     pass
+
+
+class EmployeeProfile(Base):
+    __tablename__ = "employee_profiles"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    unit_id: Mapped[UUID]
+    full_name: Mapped[str]
+    job_title: Mapped[str]
+    status: Mapped[str]
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    portrait: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    portrait_bytes: Mapped[int | None] = mapped_column(Computed("octet_length(portrait)"))
+
+    @property
+    def has_portrait(self) -> bool:
+        return self.portrait_bytes is not None
+
+
+class TrainingCourse(Base):
+    __tablename__ = "training_courses"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    code: Mapped[str]
+    title: Mapped[str]
+    description: Mapped[str]
+    status: Mapped[str]
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+TrainingAssignmentStatus = Literal["assigned", "completed", "cancelled"]
+
+
+class TrainingAssignment(Base):
+    __tablename__ = "training_assignments"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    employee_id: Mapped[UUID]
+    course_id: Mapped[UUID]
+    course_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    course_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    status: Mapped[TrainingAssignmentStatus] = mapped_column(String(10))
+    due_on: Mapped[date | None]
+    completed_on: Mapped[date | None]
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+TrainingSessionStatus = Literal["scheduled", "closed", "cancelled"]
+TrainingAttendanceStatus = Literal["pending", "present", "absent", "excused"]
+
+
+class TrainingSession(Base):
+    __tablename__ = "training_sessions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    course_id: Mapped[UUID]
+    course_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    course_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    location: Mapped[str]
+    status: Mapped[TrainingSessionStatus] = mapped_column(String(10))
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrainingAttendance(Base):
+    __tablename__ = "training_attendance"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    session_id: Mapped[UUID]
+    assignment_id: Mapped[UUID]
+    employee_id: Mapped[UUID] = mapped_column(server_default=FetchedValue())
+    status: Mapped[TrainingAttendanceStatus] = mapped_column(String(10))
+    row_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+TrainingAssessmentOutcome = Literal["competent", "not_yet_competent"]
+TrainingAssessmentMethod = Literal["practical", "knowledge", "observation", "other"]
+
+
+class TrainingAssessment(Base):
+    __tablename__ = "training_assessments"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    assignment_id: Mapped[UUID]
+    unit_id: Mapped[UUID]
+    row_version: Mapped[int]
+    assessed_on: Mapped[date]
+    valid_until: Mapped[date | None]
+    outcome: Mapped[TrainingAssessmentOutcome] = mapped_column(String(20))
+    method: Mapped[TrainingAssessmentMethod] = mapped_column(String(12))
+    findings: Mapped[str]
+    assessor_user_id: Mapped[UUID] = mapped_column(server_default=FetchedValue())
+    assessor_name: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_id: Mapped[UUID]
+    revision_id: Mapped[UUID]
+    document_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_revision: Mapped[str] = mapped_column(server_default=FetchedValue())
+    file_sha256: Mapped[str] = mapped_column(server_default=FetchedValue())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
+
+
+class TrainingAcknowledgment(Base):
+    __tablename__ = "training_acknowledgments"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    assignment_id: Mapped[UUID]
+    unit_id: Mapped[UUID]
+    acknowledged_on: Mapped[date]
+    recorded_by_user_id: Mapped[UUID] = mapped_column(server_default=FetchedValue())
+    recorded_by_name: Mapped[str] = mapped_column(server_default=FetchedValue())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
+
+
+class TrainingAcknowledgmentEvidence(Base):
+    __tablename__ = "training_acknowledgment_evidence"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    unit_id: Mapped[UUID]
+    document_id: Mapped[UUID]
+    revision_id: Mapped[UUID]
+    document_code: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    document_revision: Mapped[str] = mapped_column(server_default=FetchedValue())
+    file_sha256: Mapped[str] = mapped_column(server_default=FetchedValue())
 
 
 class QMSContextRecord(Base):
