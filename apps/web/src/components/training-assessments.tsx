@@ -1,19 +1,17 @@
 "use client";
 
 import { useEffect, useState, useRef, type FormEvent } from "react";
-import { Pagination, scoped, size, usePage, type Page, type Scoped } from "./training-workspace-data";
+import { EvidenceLink, Pagination, scoped, size, usePage, type Evidence, type EvidenceReference, type Page, type Scoped } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
 const methods = { practical: "Practical demonstration", knowledge: "Knowledge check", observation: "Observation", other: "Other" };
 type Outcome = "competent" | "not_yet_competent";
 const outcomes: Record<Outcome, string> = { competent: "Competent", not_yet_competent: "Not yet competent" };
-type Assessment = Scoped & {
+type Assessment = Scoped & EvidenceReference & {
   assignment_id: string; method: keyof typeof methods; outcome: Outcome; findings: string;
   assessed_on: string; valid_until: string | null; assessor_name: string;
-  document_id: string; revision_id: string; document_code: string; document_title: string; document_revision: string;
 };
 type History = Page<Assessment> & { can_record: boolean; current_version: number | null };
-type Evidence = Scoped & { document_id: string; code: string; title: string; revision: string };
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function TrainingAssessments({ tenantId, assignmentId, completedOn, employee, course }: {
@@ -150,10 +148,7 @@ export function TrainingAssessments({ tenantId, assignmentId, completedOn, emplo
           <small>{methods[row.method]} · {row.assessed_on} · {row.assessor_name}</small>
           {row.valid_until && <small>Valid until {row.valid_until}</small>}
           <p className="cc-training-description">{row.findings}</p>
-          <a className="cc-secondary"
-            href={`/api/identity/documents/${row.document_id}/revisions/${row.revision_id}/file`}>
-            Download evidence · {row.document_code} · {row.document_title} · Rev. {row.document_revision}
-          </a>
+          <EvidenceLink evidence={row} />
         </div>
       </li>)}
     </ol>}

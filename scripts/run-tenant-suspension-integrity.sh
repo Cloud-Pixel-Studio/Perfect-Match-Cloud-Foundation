@@ -32,7 +32,7 @@ done
     uv run --no-sync alembic upgrade head
     tests+=(tests/test_employee_directory_integrity.py tests/test_company_storage_integrity.py
       tests/test_employee_training_integrity.py tests/test_training_session_integrity.py
-      tests/test_training_assessment_integrity.py)
+      tests/test_training_assessment_integrity.py tests/test_training_follow_up_integrity.py)
   fi
   uv run --no-sync pytest -m tenant_suspension_integrity "${tests[@]}" "$@"
 )

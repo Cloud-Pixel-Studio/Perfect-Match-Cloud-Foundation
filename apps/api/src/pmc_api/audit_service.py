@@ -33,6 +33,7 @@ TRAINING_ACTIONS = {
         for action in ("enrolled", "recorded")
     },
     "training_assessment.recorded": "training_assessment",
+    "training_acknowledgment.recorded": "training_acknowledgment",
 }
 QMS_CONTEXT_ACTIONS = {
     f"qms_context.{action}": "qms_context_record"
@@ -979,6 +980,7 @@ def record_training(
         "assignment_id",
         "starts_at",
         "ends_at",
+        "acknowledged_on",
     }
     if resource_type is None or any(
         payload is not None and not payload.keys() <= allowed

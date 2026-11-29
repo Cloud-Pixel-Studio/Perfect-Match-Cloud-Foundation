@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Vencimientos y acuses documentados · 28 noviembre 2026
+- **Employee training → Follow-up** muestra asignaciones y competencias vencidas, de hoy y próximas, y acuses pendientes de asignaciones abiertas. El horizonte inicial de 30 días es ajustable. Los resultados llevan a la asignación. La última evaluación por fecha, empleado y curso en la unidad actual determina la vigencia.
+- `0069_training_acknowledgments` guarda un acuse documental por asignación con fecha, actor y revisión exacta. Los administradores pueden ver si existe un acuse y solo quienes tienen permiso documental de la unidad pueden consultar el respaldo. Pasaron 162 pruebas generales de API, 74 del conjunto con PostgreSQL, 379 unitarias web, once recorridos con API simulada y compilación. Se verificaron rechazo de acuses sin PDF y duplicados, permisos, reversión con y sin datos y Axe a 375 px en ambos temas.
+- Respaldo de código `CP-TRAINING-FOLLOW-UP-00-20261129T003928Z` cotejado. Respaldo sintético `CP-TRAINING-FOLLOW-UP-DB-20261129T003928Z` restaurado con evaluación y revisión en `0068`. Entrega en el PR #70. Pendientes confirmación por el propio empleado, avisos fuera del panel, delegación por unidad y validación en la demo.
+
 ## Evaluación de competencias con evidencia · 28 noviembre 2026
 - **Assignments → Competence history** registra evaluaciones de una asignación completada, con método, resultado, hallazgos, evaluador, fecha y vigencia opcional. Conserva la revisión PDF exacta y su huella. La historia solo se agrega y exige permiso de lectura documental de la unidad de la evaluación.
 - `0068_training_assessments` pasó reversión sin evaluaciones y bloqueó la reversión con datos. Pasaron 162 pruebas generales de API, 72 del conjunto con PostgreSQL, 379 unitarias web, diez recorridos con API simulada y compilación. Se comprobaron reemplazo de revisión, revocación de acceso, separación entre empresas y Axe en ambos temas a 375 px.

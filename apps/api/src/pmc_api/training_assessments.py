@@ -103,7 +103,7 @@ class EvidenceOption(BaseModel):
     revision: str
 
 
-def _scope(
+def training_assignment_scope(
     db: Session, actor: TenantAccess, assignment_id: UUID
 ) -> tuple[TrainingAssignment, UUID, str]:
     row = db.execute(
@@ -123,7 +123,7 @@ def _scope(
     return assignment, unit, employee_status
 
 
-def _may_read_documents(db: Session, unit: UUID) -> bool:
+def may_read_training_documents(db: Session, unit: UUID) -> bool:
     return bool(
         db.scalar(text("SELECT public.qms_has_capability('documents.read', :unit)"), {"unit": unit})
     )
@@ -132,7 +132,7 @@ def _may_read_documents(db: Session, unit: UUID) -> bool:
 def _require_new_assessment(
     db: Session, assignment: TrainingAssignment, unit: UUID, employee_status: str
 ) -> date:
-    if not _may_read_documents(db, unit):
+    if not may_read_training_documents(db, unit):
         raise HTTPException(403, "document read authority required in the employee unit")
     if (
         assignment.completed_on is None
@@ -154,7 +154,7 @@ def history(
     offset: Offset = 0,
 ) -> AssessmentHistory:
     actor = training_actor(db, auth, tenant_id, response)
-    assignment, unit, employee_status = _scope(db, actor, assignment_id)
+    assignment, unit, employee_status = training_assignment_scope(db, actor, assignment_id)
     query = select(TrainingAssessment).where(
         TrainingAssessment.tenant_id == actor.tenant_id,
         TrainingAssessment.assignment_id == assignment_id,
@@ -162,7 +162,7 @@ def history(
     permitted = (
         assignment.status == "completed"
         and employee_status == "active"
-        and _may_read_documents(db, unit)
+        and may_read_training_documents(db, unit)
     )
     version = None
     if permitted:
@@ -198,8 +198,19 @@ def evidence(
     offset: Offset = 0,
 ) -> TrainingPage[EvidenceOption]:
     actor = training_actor(db, auth, tenant_id, response)
-    assignment, unit, employee_status = _scope(db, actor, assignment_id)
+    assignment, unit, employee_status = training_assignment_scope(db, actor, assignment_id)
     _require_new_assessment(db, assignment, unit, employee_status)
+    return released_training_evidence(db, actor, unit, search, limit, offset)
+
+
+def released_training_evidence(
+    db: Session,
+    actor: TenantAccess,
+    unit: UUID,
+    search: str,
+    limit: int,
+    offset: int,
+) -> TrainingPage[EvidenceOption]:
     query = (
         select(
             QMSDocumentRevision.id,
@@ -263,7 +274,7 @@ def record(
     auth: Authenticated,
 ) -> AssessmentView:
     actor = training_actor(db, auth, tenant_id, response)
-    assignment, unit, employee_status = _scope(db, actor, assignment_id)
+    assignment, unit, employee_status = training_assignment_scope(db, actor, assignment_id)
     completion = _require_new_assessment(db, assignment, unit, employee_status)
     if not completion <= body.assessed_on <= datetime.now(UTC).date():
         raise HTTPException(422, "assessment date must be between completion and today")

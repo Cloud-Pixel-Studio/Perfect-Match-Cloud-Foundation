@@ -3,12 +3,24 @@
 import { useEffect, useState } from "react";
 
 export type Scoped = { id: string; tenant_id: string };
+export type Evidence = Scoped & { document_id: string; code: string; title: string; revision: string };
+export type EvidenceReference = {
+  document_id: string; revision_id: string; document_code: string; document_title: string; document_revision: string;
+};
 export type Course = Scoped & {
   code: string; title: string; description: string; row_version: number; status: "active" | "archived";
 };
 export type Page<T> = { items: T[]; has_more: boolean };
 type Loaded<P> = { key: string; page?: P; error?: boolean };
 export const size = 25;
+
+export function EvidenceLink({ evidence }: { evidence: EvidenceReference }) {
+  const documentId = encodeURIComponent(evidence.document_id);
+  const revisionId = encodeURIComponent(evidence.revision_id);
+  return <a className="cc-secondary" href={`/api/identity/documents/${documentId}/revisions/${revisionId}/file`}>
+    Download evidence · {evidence.document_code} · {evidence.document_title} · Rev. {evidence.document_revision}
+  </a>;
+}
 
 export async function scoped<T>(path: string, tenantId: string, signal: AbortSignal, options?: RequestInit): Promise<T> {
   const result = await fetch(`/api/identity${path}`, { credentials: "include", cache: "no-store", ...options, signal });

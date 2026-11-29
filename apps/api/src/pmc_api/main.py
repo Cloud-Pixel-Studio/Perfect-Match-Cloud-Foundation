@@ -49,6 +49,7 @@ from pmc_api.storage import object_storage_is_ready
 from pmc_api.tenant import router as tenant_router
 from pmc_api.training import router as training_router
 from pmc_api.training_assessments import router as training_assessments_router
+from pmc_api.training_follow_up import router as training_follow_up_router
 from pmc_api.training_sessions import router as training_sessions_router
 from pmc_api.workflow import router as workflow_router
 
@@ -99,6 +100,7 @@ app.include_router(organization_router)
 app.include_router(employees_router)
 app.include_router(training_router)
 app.include_router(training_assessments_router)
+app.include_router(training_follow_up_router)
 app.include_router(training_sessions_router)
 app.include_router(company_storage_router)
 app.include_router(qms_access_router)

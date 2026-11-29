@@ -10,7 +10,7 @@ Se revisaron los modelos de persona y formación, los permisos y la navegación 
 | --- | --- | --- |
 | Mi perfil | Cada usuario autenticado | Identidad de su propia cuenta, empresa seleccionada, rol y preferencia de tema del navegador. |
 | Control de empresa | Propietario o administrador de la empresa | Sedes y departamentos, asignaciones, permisos, puesta en marcha del QMS y bitácora. En iteraciones siguientes se incorporan marca, idioma, zona horaria, plantillas y avisos. |
-| Personas y formación | Propietarios y administradores de la empresa activa. Evaluaciones con permiso de lectura documental de la unidad. Delegación por unidad pendiente. | Empleados, foto privada, catálogo de cursos, asignaciones, sesiones, asistencia, finalización y evaluación con evidencia. |
+| Personas y formación | Propietarios y administradores de la empresa activa. Evaluaciones y evidencia de acuses con permiso de lectura documental de la unidad. Delegación por unidad pendiente. | Empleados, foto privada, catálogo de cursos, asignaciones, sesiones, asistencia, finalización, evaluación con evidencia, seguimiento de vencimientos y acuses documentados. |
 | Operación de plataforma | Personal interno con identidad y permisos de plataforma | Alta, suspensión y reactivación de empresas, planes, seats, addons ISO, facturas, soporte, salud, despliegues, restauraciones y bitácora de plataforma. |
 
 La ficha laboral y la cuenta de acceso tienen ciclos de vida independientes. Una persona puede figurar en el directorio y recibir formación sin consumir un seat. La vinculación a una cuenta, la invitación y los permisos de QMS son decisiones separadas. Las capacidades de administración de un cliente aplican a su empresa. El acceso de plataforma se gobierna con identidad, permisos y bitácora propios. Las pantallas de operación trabajan con metadatos comerciales y de servicio.
@@ -33,7 +33,9 @@ La ficha laboral y la cuenta de acceso tienen ciclos de vida independientes. Una
 - El registro de asistencia distingue presente, ausente y excusado. Puede corregirse antes del cierre. La sesión se cierra después de la hora de fin, tras registrar la asistencia de todos los inscritos. Antes de marcar asistencia se puede reprogramar o cancelar, conservando la lista. Las sesiones cerradas conservan la asistencia y su bitácora. La finalización individual sigue a cargo de un administrador en **Assignments**.
 - Una asignación completada ofrece **Competence history**. Cada evaluación registra método, hallazgos, fecha, resultado, evaluador y vencimiento opcional para resultados competentes. La evaluación exige una revisión PDF limpia y vigente de la unidad del empleado. Conserva la revisión exacta y su huella, aunque el documento se reemplace. Una reevaluación añade un registro al historial.
 - La lectura de evaluaciones requiere acceso a los documentos de la unidad en que se registraron. La evidencia se descarga a través de Document control con sus permisos y verificación habituales.
-- Siguientes entregas de Personas: avisos de vencimiento, acuses y delegación por unidad.
+- **Follow-up** muestra fechas vencidas, las que vencen hoy y las próximas. El intervalo inicial es de 30 días y se puede ajustar entre las opciones de 7, 15, 30, 60 y 90 días. Las fechas usan UTC. Para competencias se toma la última evaluación por fecha de evaluación, empleado y curso en la unidad actual, incluso si hubo una nueva asignación. La pestaña también lista los acuses pendientes de asignaciones abiertas.
+- **Acknowledgment** registra la fecha en que el empleado acusó recibo y al administrador que asentó el acuse. Exige una revisión PDF liberada en la unidad del empleado y conserva su huella. Los administradores de la empresa pueden consultar que existe el acuse. La revisión PDF conserva el control de acceso documental de su unidad.
+- Siguientes entregas de Personas: acuse por el propio empleado, avisos fuera del panel y delegación por unidad.
 
 ## Retratos de ejemplo
 

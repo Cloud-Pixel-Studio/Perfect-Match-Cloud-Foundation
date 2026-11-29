@@ -505,6 +505,91 @@ test("a completed assignment records competence with the exact released evidence
   await panel.screenshot({ path: info.outputPath("training-competence-mobile.png") });
 });
 
+test("training follow-up opens a pending assignment and records its documented acknowledgment", async ({ page }, info) => {
+  await useCompany(page, "owner");
+  await page.setViewportSize({ width: 375, height: 812 });
+  const id = "50000000-0000-4000-8000-000000000001";
+  const documentId = "50000000-0000-4000-8000-000000000002";
+  const revisionId = "50000000-0000-4000-8000-000000000003";
+  const receiptId = "50000000-0000-4000-8000-000000000004";
+  const prefix = `/api/identity/training/${tenant}`;
+  const headers = { "X-Tenant-ID": tenant, "Cache-Control": "private, no-store" };
+  const today = new Date().toISOString().slice(0, 10);
+  const overdue = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const employee = "Elena Cruz";
+  const course = "Inspection workshop";
+  const proof = { id: revisionId, tenant_id: tenant, document_id: documentId,
+    code: "QA-09", title: "Signed training notice", revision: "1" };
+  const receipt = { id: receiptId, tenant_id: tenant, assignment_id: id, acknowledged_on: today,
+    recorded_by_name: "Synthetic account", evidence: {
+      document_id: documentId, revision_id: revisionId, document_code: proof.code,
+      document_title: proof.title, document_revision: proof.revision,
+    } };
+  let recorded = false;
+  await page.route("**/api/identity/training/**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const base = `${prefix}/assignments/${id}/acknowledgment`;
+    if (url.pathname === `${prefix}/follow-up`) {
+      const kind = url.searchParams.get("kind");
+      const pending = kind === "acknowledgments";
+      const items = pending && recorded ? [] : [{
+        id, tenant_id: tenant, assignment_id: id, employee_name: employee, course_title: course,
+        target_date: overdue, status: pending ? "pending" : "overdue",
+      }];
+      return route.fulfill({ headers, json: { items, has_more: false } });
+    }
+    if (url.pathname === `${prefix}/assignments`) {
+      expect(url.searchParams.get("assignment_id")).toBe(id);
+      return route.fulfill({ headers, json: { items: [{
+        id, tenant_id: tenant, employee_name: employee, course_title: course, course_code: "QA-09",
+        status: "assigned", assigned_on: overdue, due_on: overdue, completed_on: null, row_version: 1,
+      }], has_more: false } });
+    }
+    if (url.pathname === `${base}/evidence`) {
+      return route.fulfill({ headers, json: { items: [proof], has_more: false } });
+    }
+    if (url.pathname === base) {
+      if (request.method() === "GET") return route.fulfill({ headers, json: {
+        tenant_id: tenant, assignment_id: id, can_record: !recorded, receipt: recorded ? receipt : null,
+      } });
+      expect(request.postDataJSON()).toEqual({
+        acknowledged_on: today, document_id: documentId, revision_id: revisionId,
+      });
+      recorded = true;
+      return route.fulfill({ headers, status: 201, json: receipt });
+    }
+    return route.fulfill({ headers, json: { items: [], has_more: false } });
+  });
+  await page.goto("/#training-heading");
+  await page.getByRole("button", { name: "Follow-up", exact: true }).click();
+  const list = page.getByRole("region", { name: "Training follow-up" });
+  await expect(list.getByText("Overdue", { exact: true })).toBeVisible();
+  await list.getByRole("combobox", { name: "Review", exact: true }).selectOption("acknowledgments");
+  await expect(list.getByText("Pending", { exact: true })).toBeVisible();
+  await list.getByRole("button", { name: /Open assignment for Elena Cruz/ }).click();
+  const panel = page.getByRole("region", { name: "Assignment acknowledgment" });
+  await panel.getByRole("button", { name: "Record acknowledgment" }).click();
+  const form = panel.getByRole("form", { name: "Acknowledgment form" });
+  await form.getByRole("combobox", { name: "Evidence revision" }).selectOption(revisionId);
+  await form.getByRole("button", { name: "Save acknowledgment" }).click();
+  await expect(panel.getByText("Acknowledgment recorded.", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Recorded by Synthetic account")).toBeVisible();
+  await expect(panel.getByRole("link", { name: /Download evidence.*Signed training notice/ })).toHaveAttribute(
+    "href", `/api/identity/documents/${documentId}/revisions/${revisionId}/file`,
+  );
+  const axe = () => new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect((await axe()).violations).toEqual([]);
+  await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect((await axe()).violations).toEqual([]);
+  await panel.screenshot({ path: info.outputPath("training-acknowledgment-mobile.png") });
+  await page.getByRole("button", { name: "Follow-up", exact: true }).click();
+  await list.getByRole("combobox", { name: "Review", exact: true }).selectOption("acknowledgments");
+  await expect(list.getByText("No items require attention in this view.")).toBeVisible();
+});
+
 test("the explicitly enabled design preview supports employee, training, branding and operations review", async ({ page }, info) => {
   const response = await page.goto(preview);
   if (process.env.PMQMS_CONTROL_PREVIEW !== "1") {

@@ -15,6 +15,7 @@ from pmc_api.auth import Authenticated, require_csrf
 from pmc_api.database import get_db
 from pmc_api.models import (
     EmployeeProfile,
+    TrainingAcknowledgment,
     TrainingAssessment,
     TrainingAssignment,
     TrainingAssignmentStatus,
@@ -119,11 +120,21 @@ def check_training_version(current: int, expected: int) -> None:
 
 
 type TrainingRecord = (
-    TrainingCourse | TrainingAssignment | TrainingSession | TrainingAttendance | TrainingAssessment
+    TrainingCourse
+    | TrainingAssignment
+    | TrainingSession
+    | TrainingAttendance
+    | TrainingAssessment
+    | TrainingAcknowledgment
 )
 
 
 def training_audit_state(row: TrainingRecord) -> dict[str, object]:
+    if isinstance(row, TrainingAcknowledgment):
+        return {
+            "assignment_id": str(row.assignment_id),
+            "acknowledged_on": row.acknowledged_on.isoformat(),
+        }
     if isinstance(row, TrainingAssessment):
         return {"row_version": row.row_version, "assignment_id": str(row.assignment_id)}
     result: dict[str, object] = {"status": row.status, "row_version": row.row_version}
@@ -339,6 +350,7 @@ def assignments(
     db: DB,
     auth: Authenticated,
     employee_id: UUID | None = None,
+    assignment_id: UUID | None = None,
     status: TrainingAssignmentStatus | None = None,
     limit: Limit = 25,
     offset: Offset = 0,
@@ -347,6 +359,8 @@ def assignments(
     stmt = _assignments(actor)
     if employee_id is not None:
         stmt = stmt.where(TrainingAssignment.employee_id == employee_id)
+    if assignment_id is not None:
+        stmt = stmt.where(TrainingAssignment.id == assignment_id)
     if status is not None:
         stmt = stmt.where(TrainingAssignment.status == status)
     rows = db.execute(
