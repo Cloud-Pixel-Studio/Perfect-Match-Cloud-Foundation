@@ -4,6 +4,7 @@ export type WorkspaceId =
   | "my-profile"
   | "implementation-guide"
   | "processes"
+  | "customer-requirements"
   | "documents"
   | "controls"
   | "internal-audits"
@@ -60,6 +61,7 @@ export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
     label: "Quality operations",
     items: [
       { id: "processes", label: "Processes", description: "Map and manage your processes.", hash: "process-title" },
+      { id: "customer-requirements", label: "Customer requirements", description: "Review what you can commit to and log customer communications.", hash: "customer-requirements-heading" },
       { id: "documents", label: "Documents", description: "Control revisions and release.", hash: "documents-heading" },
       { id: "controls", label: "Controls & evidence", description: "Implement controls and review evidence.", hash: "controls-heading" },
       { id: "internal-audits", label: "Internal audits", description: "Plan audit programs, schedules and responsibilities.", hash: "internal-audits-heading" },
@@ -108,6 +110,7 @@ export function workspaceSectionsForContext(role: string, capabilities: Iterable
     if (id === "company-control" || id === "employees" || id === "training" || id === "company-storage") return administration;
     if (id === "implementation-guide") return administration
       || assigned.includes("projects.read") || assigned.includes("context.read");
+    if (id === "customer-requirements") return assigned.includes("customer_requirements.read");
     if (id === "organization" || id === "audit") return assurance;
     return (capabilityFamilies[id] ?? []).some((prefix) => assigned.some((capability) => capability.startsWith(prefix)));
   };

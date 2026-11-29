@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Requisitos del cliente ISO 8.2 · 29 noviembre 2026
+- **Quality operations → Customer requirements** registra solicitudes por unidad y distingue lectura, preparación y revisión. La aprobación independiente exige documentar la capacidad de entrega, los cinco temas de requisito y la fuente. Si la solicitud fue verbal, debe constar la confirmación de esa versión exacta.
+- `0072_customer_requirements` conserva decisiones y comunicaciones, mantiene visible la última aprobación durante un cambio y muestra si se registró su comunicación. Se comprobó el aislamiento, la concurrencia y el veto a revertir con historial. Pasaron 82 integraciones, 382 unitarias web, 43 recorridos con API simulada, Axe móvil, lint, tipos y compilación.
+- Respaldo de código `CP-CUSTOMER-REQUIREMENTS-00-20261129T050420Z` cotejado. Respaldo sintético `CP-CUSTOMER-REQUIREMENTS-DB-20261129T050420Z` restaurado en instancia aislada sobre `0071` con dos versiones de acta y RLS forzada. Entrega en PR #70. Pendientes CI y validación en la demo.
+- Matriz ISO de 27 cláusulas. 25 con apoyo parcial, 2 sin flujo específico y ninguna con cobertura integral verificada. Quedan vínculos documentales, órdenes y acuses. Siguiente prioridad propuesta: liberación de productos y servicios (8.6).
+
 ## Revisión por la dirección ISO 9.3 · 28 noviembre 2026
 - **Implementation guide → Management reviews** registra actas por unidad, con 14 temas de entrada, tres clases de decisión, evaluación de dirección y próxima revisión. Conserva borradores, versiones y autor. La aprobación exige acta completa y permiso de revisión. Quienes participaron en el borrador quedan excluidos de esa aprobación.
 - `0071_management_reviews` protege el aislamiento de empresa y unidad, impide alterar el acta aprobada y bloquea una reversión con historial. Pasaron 79 pruebas de integración en el conjunto de empresa y 202 en el de procesos. Se corrigió el fixture de procesos para incluir las tablas de formación que referencian revisiones documentales. Pasaron 381 unitarias web, 28 recorridos con API simulada, Axe a 375 px en actas, lint, tipos y compilación.

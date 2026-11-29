@@ -21,6 +21,7 @@ from pmc_api.control_definitions import router as control_definitions_router
 from pmc_api.control_instance_activities import router as control_instance_activities_router
 from pmc_api.control_instance_evidence import router as control_instance_evidence_router
 from pmc_api.controls import router as controls_router
+from pmc_api.customer_requirements import router as customer_requirements_router
 from pmc_api.database import database_is_ready
 from pmc_api.documents import router as documents_router
 from pmc_api.employees import router as employees_router
@@ -109,6 +110,7 @@ app.include_router(qms_access_router)
 app.include_router(qms_context_router)
 app.include_router(quality_objectives_router)
 app.include_router(management_reviews_router)
+app.include_router(customer_requirements_router)
 app.include_router(qms_party_document_links_router)
 app.include_router(qms_party_evidence_links_router)
 app.include_router(qms_party_process_links_router)

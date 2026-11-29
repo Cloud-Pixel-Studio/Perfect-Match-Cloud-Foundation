@@ -5,6 +5,12 @@ import { isAllowedIdentityPath } from "./identity-path";
 test("resource UUIDs are accepted for organization and workflow routes", () => {
   const id = "60000000-0000-4000-8000-000000000001";
   expect(isAllowedIdentityPath(["action-center"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "versions"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "decision"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "communications"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", "other", "versions"])).toBe(false);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "export"])).toBe(false);
   expect(isAllowedIdentityPath(["context", "interested-parties", id, "history"])).toBe(true);
   expect(isAllowedIdentityPath(["organization", "units", id])).toBe(true);
   expect(isAllowedIdentityPath(["company-storage", id])).toBe(true);

@@ -53,6 +53,13 @@ describe("persona-aware workspace navigation", () => {
     ]);
   });
 
+  it("shows customer requirements only with the dedicated read responsibility", () => {
+    expect(ids("owner", ["context.read"])).not.toContain("customer-requirements");
+    expect(ids("member", ["customer_requirements.manage"])).not.toContain("customer-requirements");
+    expect(ids("member", ["customer_requirements.read"])).toContain("customer-requirements");
+    expect(workspaceFromHash("#customer-requirements-heading")).toBe("customer-requirements");
+  });
+
   it("offers the company guide to coordinators without granting QMS record access", () => {
     expect(ids("admin", [])).toContain("implementation-guide");
     expect(ids("member", ["documents.read"])).not.toContain("implementation-guide");

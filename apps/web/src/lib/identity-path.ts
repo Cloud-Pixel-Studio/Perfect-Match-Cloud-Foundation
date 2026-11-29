@@ -8,6 +8,10 @@ const uuidSegment = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const employeePhotoUploadLimit = 2_000_000;
 
 export function isAllowedIdentityPath(path: string[]): boolean {
+  if (path[0] === "customer-requirements") {
+    return path.length === 1
+      || (path.length === 3 && uuidSegment.test(path[1]) && ["versions", "decision", "communications"].includes(path[2]));
+  }
   if (path[0] === "management-reviews") {
     return path.length === 1
       || (path.length === 3 && uuidSegment.test(path[1]) && ["versions", "approve"].includes(path[2]));

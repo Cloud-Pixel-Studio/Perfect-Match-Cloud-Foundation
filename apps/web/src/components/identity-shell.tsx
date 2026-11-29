@@ -7,6 +7,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { OrganizationWorkspace } from "./organization-workspace";
 import { CompanyControl, PersonalProfile } from "./company-control";
 import { ProcessWorkspace } from "./process-workspace";
+import { CustomerRequirementsWorkspace } from "./customer-requirements-workspace";
 import { QMSAccessWorkspace } from "./qms-access-workspace";
 import { WorkflowWorkspace } from "./workflow-workspace";
 import { DocumentsWorkspace } from "./documents-workspace";
@@ -41,6 +42,7 @@ const workspaceIcons: Record<WorkspaceId, LucideIcon> = {
   "my-profile": UserRound,
   "implementation-guide": ListChecks,
   processes: FolderKanban,
+  "customer-requirements": ClipboardCheck,
   documents: FileText,
   controls: ListChecks,
   "internal-audits": CalendarRange,
@@ -78,9 +80,15 @@ export function IdentityShell() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [busy, setBusy] = useState(false);
   const [capabilities, setCapabilities] = useState<string[]>([]);
-  const [guideDraft,setGuideDraft] = useState(false);
-  const guideDraftRef = useRef(false);
-  const onGuideDraftChange = useCallback((value:boolean)=>{guideDraftRef.current=value;setGuideDraft(value);},[]);
+  const [draftWorkspace, setDraftWorkspace] = useState<WorkspaceId | null>(null);
+  const draftWorkspaceRef = useRef<WorkspaceId | null>(null);
+  const trackDraft = useCallback((workspace: WorkspaceId, value: boolean) => {
+    if (value) draftWorkspaceRef.current = workspace;
+    else if (draftWorkspaceRef.current === workspace) draftWorkspaceRef.current = null;
+    setDraftWorkspace(draftWorkspaceRef.current);
+  }, []);
+  const onGuideDraftChange = useCallback((value: boolean) => trackDraft("implementation-guide", value), [trackDraft]);
+  const onRequirementDraftChange = useCallback((value: boolean) => trackDraft("customer-requirements", value), [trackDraft]);
   const [activeModule, setActiveModule] = useState<WorkspaceId>("overview");
   const [activeTarget, setActiveTarget] = useState<WorkspaceTarget | null>(null);
   const [unitByTenant, setUnitByTenant] = useState<Record<string, string>>({});
@@ -125,8 +133,9 @@ export function IdentityShell() {
 
   useEffect(() => {
     const sync = () => {
-      if(guideDraftRef.current && workspaceFromHash(window.location.hash)!=="implementation-guide") {
-        const url=setWorkspaceTarget(new URL(window.location.href),null);url.hash="implementation-guide-heading";
+      const locked = workspaceItems.find(item => item.id === draftWorkspaceRef.current);
+      if (locked && workspaceFromHash(window.location.hash) !== locked.id) {
+        const url=setWorkspaceTarget(new URL(window.location.href),null);url.hash=locked.hash;
         window.history.replaceState(null,"",`${url.pathname}${url.search}${url.hash}`);
         return;
       }
@@ -140,10 +149,10 @@ export function IdentityShell() {
   }, []);
 
   useEffect(()=>{
-    if(!guideDraft)return;
+    if(!draftWorkspace)return;
     const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};
     window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard);
-  },[guideDraft]);
+  },[draftWorkspace]);
 
   const current = identity ? tenants.find((tenant) => tenant.id === identity.current_tenant_id) : undefined;
   const canAudit = ["owner", "admin", "auditor"].includes(current?.role ?? "");
@@ -166,7 +175,7 @@ export function IdentityShell() {
   }, [activeModuleVisible, current, view]);
 
   function navigateWorkspace(id: WorkspaceId, target: WorkspaceTarget | null = null) {
-    if (busy || guideDraftRef.current) return;
+    if (busy || draftWorkspaceRef.current) return;
     const item = workspaceItems.find((entry) => entry.id === id);
     if (!item) return;
     const url = setWorkspaceTarget(new URL(window.location.pathname, window.location.origin), target);
@@ -181,7 +190,7 @@ export function IdentityShell() {
   }
 
   async function selectTenant(tenantId: string) {
-    if(guideDraftRef.current) return;
+    if(draftWorkspaceRef.current) return;
     contextRevision.current += 1;
     setBusy(true);
     const response = await fetch(`${apiUrl}/auth/tenant`, {
@@ -271,7 +280,7 @@ export function IdentityShell() {
       <aside className="qms-app-sidebar" aria-label="Main navigation">
         <div className="qms-sidebar-intro"><span className="qms-sidebar-kicker">Perfect Match</span><strong>Quality workspace</strong><small>{current?.name ?? "Select an organization"}</small></div>
         <label className="qms-mobile-navigation">Module
-          <select value={presentedModule} disabled={busy||guideDraft} onChange={(event) => navigateWorkspace(event.target.value as WorkspaceId)}>
+          <select value={presentedModule} disabled={busy || Boolean(draftWorkspace)} onChange={(event) => navigateWorkspace(event.target.value as WorkspaceId)}>
             {navigationSections.map((section) => <optgroup key={section.label} label={section.label}>
               {section.items.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
             </optgroup>)}
@@ -282,9 +291,9 @@ export function IdentityShell() {
             <p>{section.label}</p>
             {section.items.map((item) => {
               const Icon = workspaceIcons[item.id];
-              return <a key={item.id} href={`#${item.hash}`} aria-current={presentedModule === item.id ? "page" : undefined} aria-disabled={busy||guideDraft} onClick={(event) => {
+              return <a key={item.id} href={`#${item.hash}`} aria-current={presentedModule === item.id ? "page" : undefined} aria-disabled={busy || Boolean(draftWorkspace)} onClick={(event) => {
                 event.preventDefault();
-                if (busy||guideDraftRef.current) return;
+                if (busy || draftWorkspaceRef.current) return;
                 navigateWorkspace(item.id);
               }}><Icon aria-hidden="true" size={18} /><span>{item.label}</span></a>;
             })}
@@ -296,7 +305,7 @@ export function IdentityShell() {
         <header className="qms-app-topbar">
           <div className="qms-topbar-location"><p>{selectedSection?.label ?? "Workspace"} / Perfect Match QMS</p><strong>{selectedItem.label}</strong></div>
           <div className="qms-topbar-actions">
-            {tenants.length > 0 && <label className="tenant-select qms-topbar-tenant"><span>Organization</span><div><select aria-label="Current organization" disabled={busy||guideDraft} onChange={(event) => void selectTenant(event.target.value)} value={identity.current_tenant_id ?? ""}><option disabled value="">Select organization</option>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} · {tenant.role}</option>)}</select><ChevronDown aria-hidden="true" size={18} /></div></label>}
+            {tenants.length > 0 && <label className="tenant-select qms-topbar-tenant"><span>Organization</span><div><select aria-label="Current organization" disabled={busy || Boolean(draftWorkspace)} onChange={(event) => void selectTenant(event.target.value)} value={identity.current_tenant_id ?? ""}><option disabled value="">Select organization</option>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} · {tenant.role}</option>)}</select><ChevronDown aria-hidden="true" size={18} /></div></label>}
             {presentedModule !== "my-profile" && <ThemeToggle />}
             <div className="user-menu"><span className="avatar"><UserRound aria-hidden="true" size={18} /></span><span><strong>{identity.display_name}</strong><small>{identity.email ?? "Verified identity"}</small></span><button aria-label="Log out" disabled={busy} onClick={() => void logout()} title="Log out" type="button"><LogOut aria-hidden="true" size={18} /></button></div>
           </div>
@@ -317,6 +326,9 @@ export function IdentityShell() {
           {presentedModule === "organization" && <OrganizationWorkspace key={`organization-${current.id}-${current.role}`} role={current.role} />}
           {presentedModule === "permissions" && <QMSAccessWorkspace key={`qms-access-${current.id}-${current.role}`} role={current.role} userId={identity.id} tenantId={current.id} onAccessDenied={() => void loadIdentity()} />}
           {presentedModule === "processes" && <ProcessWorkspace key={`processes-${current.id}-${current.role}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} />}
+          {presentedModule === "customer-requirements" && <CustomerRequirementsWorkspace
+            key={`customer-requirements-${identity.id}-${current.id}`} tenantId={current.id} preferredUnitId={preferredUnitId}
+            onUnitChange={onUnitChange} onDraftChange={onRequirementDraftChange} />}
           {presentedModule === "controls" && <ControlsWorkspace key={`controls-${current.id}-${current.role}-${activeTarget?.recordId ?? "register"}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onAccessDenied={() => void loadIdentity()} target={activeTarget} />}
           {presentedModule === "internal-audits" && <InternalAuditsWorkspace key={`internal-audits-${current.id}-${current.role}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onAccessDenied={() => void loadIdentity()} />}
           {presentedModule === "risks" && <RisksWorkspace key={`risks-${current.id}-${current.role}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onAccessDenied={() => void loadIdentity()} />}
