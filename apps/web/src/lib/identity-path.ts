@@ -9,8 +9,11 @@ export const employeePhotoUploadLimit = 2_000_000;
 
 export function isAllowedIdentityPath(path: string[]): boolean {
   if (path[0] === "customer-requirements") {
-    return path.length === 1
-      || (path.length === 3 && uuidSegment.test(path[1]) && ["versions", "decision", "communications"].includes(path[2]));
+    if (path.length === 1) return true;
+    if (!uuidSegment.test(path[1])) return false;
+    if (path.length === 3) return ["versions", "decision", "communications", "releases"].includes(path[2]);
+    return path.length === 5 && path[2] === "releases" && uuidSegment.test(path[3])
+      && ["versions", "decision"].includes(path[4]);
   }
   if (path[0] === "management-reviews") {
     return path.length === 1

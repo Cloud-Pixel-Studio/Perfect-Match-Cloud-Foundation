@@ -8,7 +8,7 @@ Perfect Match QMS usa ISO 9001:2026 como referencia de diseño y trazabilidad. L
 
 ## Mapa de cobertura
 
-El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre los capítulos 4 y 10. El mapa registra **25 con apoyo parcial, 2 sin flujo específico y 0 con cobertura integral verificada**. El apoyo parcial incluye guías y módulos compartidos. Cada fila agrupa sus subapartados, por lo que el conteo describe la cobertura funcional del producto.
+El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre los capítulos 4 y 10. El mapa registra **26 con apoyo parcial, 1 sin flujo específico y 0 con cobertura integral verificada**. El apoyo parcial incluye guías y módulos compartidos. Cada fila agrupa sus subapartados, por lo que el conteo describe la cobertura funcional del producto.
 
 | Capítulo | Cláusulas | Con apoyo parcial | Sin flujo específico |
 | --- | ---: | ---: | ---: |
@@ -16,10 +16,10 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 | 5 · Liderazgo | 3 | 3 | 0 |
 | 6 · Planificación | 3 | 3 | 0 |
 | 7 · Soporte | 5 | 5 | 0 |
-| 8 · Operación | 7 | 5 | 2 |
+| 8 · Operación | 7 | 6 | 1 |
 | 9 · Evaluación | 3 | 3 | 0 |
 | 10 · Mejora | 2 | 2 | 0 |
-| **Total** | **27** | **25** | **2** |
+| **Total** | **27** | **26** | **1** |
 
 | Cláusula | Intención operativa | Cobertura actual | Pendiente principal |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 | 8.3 | Diseño y desarrollo | Pendiente funcional | Plan, entradas, controles, salidas, cambios y verificación/validación |
 | 8.4 | Proveedores externos | Parcial. Controles, riesgos y no conformidades admiten clasificar registros de proveedores | Registro de proveedores y flujos de evaluación, selección, seguimiento y comunicación de requisitos |
 | 8.5 | Producción y prestación del servicio | Parcial | Instrucciones controladas, identificación, trazabilidad, liberación y cambios |
-| 8.6 | Liberación de productos/servicios | Pendiente funcional | Criterios de aceptación, autoridad de liberación y registro de conformidad |
+| 8.6 | Liberación de productos y servicios | Parcial. Liberación ordinaria por entrega y versión aprobada del requisito. Registra etapa, criterio, resultado, referencia de evidencia e historial. Exige verificaciones satisfactorias y autorización independiente | Concesiones excepcionales, vínculos directos con evidencias controladas, catálogo general y sincronización con la entrega real |
 | 8.7 | Salidas no conformes | Parcial: NCR/CAPA | Contención, disposición, concesión autorizada, revalidación y evidencia completa |
 | 9.1 | Seguimiento, medición, análisis y evaluación | Parcial. Indicadores, dashboard y registro histórico de mediciones con evaluación contra la meta vigente en su plan | Consolidación y tendencias por proceso, satisfacción del cliente y decisiones documentadas |
 | 9.2 | Auditoría interna | Parcial: planificación | Ejecución, independencia, hallazgos, informe, seguimiento y cierre |
@@ -57,7 +57,7 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 2. Cada paso debe mostrar: requisito, responsable, entradas, salida esperada, evidencia, estado, brecha y siguiente acción.
 3. La unidad organizacional limita el alcance de la evidencia; el tenant mantiene aislamiento entre empresas.
 4. Las aprobaciones, liberaciones, acciones correctivas y revisiones deben conservar segregación de funciones y auditoría inmutable.
-5. Las dos cláusulas sin flujo específico son 8.3 y 8.6. La secuencia propuesta comienza con liberación operativa y sigue con diseño y desarrollo. Las brechas parciales de cada capítulo se conservan en la tabla.
+5. Diseño y desarrollo (8.3) es la única cláusula principal sin flujo específico y la siguiente prioridad propuesta. Las brechas parciales de cada capítulo se conservan en la tabla.
 
 ## Trabajo pendiente de contexto
 

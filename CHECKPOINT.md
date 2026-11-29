@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Liberación ordinaria ISO 8.6 · 29 noviembre 2026
+- **Quality operations → Customer requirements → Delivery releases** registra entregas por unidad. Cada liberación conserva la versión aprobada del requisito, las etapas y sus criterios, resultados y referencias de evidencia. Solo una persona autorizada que no editó el borrador puede liberar.
+- `0073_operational_releases` bloquea liberaciones con verificaciones pendientes o fallidas, versiones sustituidas, cambios aprobados sin comunicación registrada y referencias de entrega duplicadas dentro del expediente. Pasaron 85 integraciones con PostgreSQL, 382 unitarias web, 43 recorridos de regresión y un recorrido de liberación con API simulada y Axe móvil. Pasaron lint, tipos y compilación.
+- Código `CP-OPERATIONAL-RELEASE-00-20261129T153143Z` cotejado. Base sintética `CP-OPERATIONAL-RELEASE-DB-20261129T153143Z` restaurada en instancia aislada sobre `0072` con dos versiones de requisito y RLS forzada. Entrega en PR #70. Pendientes CI y demo.
+- Matriz ISO de 27 cláusulas. 26 con apoyo parcial, 1 sin flujo específico y ninguna con cobertura integral verificada. Para 8.6 quedan concesiones, enlaces a evidencias y sincronización con la entrega. Siguiente prioridad propuesta: diseño y desarrollo (8.3).
+
 ## Requisitos del cliente ISO 8.2 · 29 noviembre 2026
 - **Quality operations → Customer requirements** registra solicitudes por unidad y distingue lectura, preparación y revisión. La aprobación independiente exige documentar la capacidad de entrega, los cinco temas de requisito y la fuente. Si la solicitud fue verbal, debe constar la confirmación de esa versión exacta.
 - `0072_customer_requirements` conserva decisiones y comunicaciones, mantiene visible la última aprobación durante un cambio y muestra si se registró su comunicación. Se comprobó el aislamiento, la concurrencia y el veto a revertir con historial. Pasaron 82 integraciones, 382 unitarias web, 43 recorridos con API simulada, Axe móvil, lint, tipos y compilación.

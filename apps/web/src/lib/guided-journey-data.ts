@@ -18,7 +18,8 @@ const unavailable = () => new Error("Guide data could not be verified.");
 const documentCapabilities = ["documents.read", "documents.author", "documents.review", "documents.approve", "documents.release", "documents.obsolete"];
 const contextCapabilities = ["context.read", "context.manage", "context.review"];
 const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage",
-  "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review"]);
+  "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review",
+  "product_releases.read", "product_releases.manage", "product_releases.authorize"]);
 
 function checkAbort(signal?: AbortSignal): void {
   if (signal?.aborted) throw new DOMException("The guide read was cancelled.", "AbortError");

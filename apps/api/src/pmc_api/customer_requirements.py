@@ -111,6 +111,7 @@ class RequirementPage(BaseModel):
     items: list[RequirementSummary]
     has_more: bool
     can_manage: bool
+    can_read_releases: bool
 
 
 class VersionPage(BaseModel):
@@ -219,10 +220,11 @@ def list_requirements(
     offset: Offset = 0,
 ) -> RequirementPage:
     actor = _scope(db, auth, unit_id, response)
-    can_manage, can_review = db.execute(
+    can_manage, can_review, can_read_releases = db.execute(
         text("""
         SELECT public.qms_has_capability('customer_requirements.manage', :unit),
-               public.qms_has_capability('customer_requirements.review', :unit)
+               public.qms_has_capability('customer_requirements.review', :unit),
+               public.qms_has_capability('product_releases.read', :unit)
     """),
         {"unit": unit_id},
     ).one()
@@ -271,7 +273,10 @@ def list_requirements(
         )
         items.append(item)
     return RequirementPage(
-        items=items[:limit], has_more=len(items) > limit, can_manage=bool(can_manage)
+        items=items[:limit],
+        has_more=len(items) > limit,
+        can_manage=bool(can_manage),
+        can_read_releases=bool(can_read_releases),
     )
 
 

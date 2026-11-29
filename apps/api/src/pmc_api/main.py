@@ -35,6 +35,7 @@ from pmc_api.internal_audits import router as internal_audits_router
 from pmc_api.management_reviews import router as management_reviews_router
 from pmc_api.ncr_links import router as ncr_links_router
 from pmc_api.nonconformities import router as nonconformities_router
+from pmc_api.operational_releases import router as operational_releases_router
 from pmc_api.organization import router as organization_router
 from pmc_api.processes import router as processes_router
 from pmc_api.qms_access import router as qms_access_router
@@ -111,6 +112,7 @@ app.include_router(qms_context_router)
 app.include_router(quality_objectives_router)
 app.include_router(management_reviews_router)
 app.include_router(customer_requirements_router)
+app.include_router(operational_releases_router)
 app.include_router(qms_party_document_links_router)
 app.include_router(qms_party_evidence_links_router)
 app.include_router(qms_party_process_links_router)
