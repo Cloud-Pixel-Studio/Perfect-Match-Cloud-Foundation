@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from pmc_api.audit_service import record_operational_release
 from pmc_api.auth import Authenticated, require_csrf
+from pmc_api.customer_requirements import approved_source
 from pmc_api.database import get_db
 from pmc_api.organization_service import OrganizationActor
 from pmc_api.qms_access import actor_context, require_capability
@@ -161,35 +162,6 @@ def _key(actor: OrganizationActor, unit: UUID, requirement: UUID) -> dict[str, U
     }
 
 
-def _source(db: Session, key: dict[str, UUID]) -> tuple[int | None, bool]:
-    row = db.execute(
-        text("""
-        SELECT source.row_version, source.cycle=1 OR EXISTS (
-            SELECT FROM public.qms_customer_requirement_communications AS message
-            WHERE message.tenant_id=source.tenant_id AND message.unit_id=source.unit_id
-              AND message.requirement_id=source.requirement_id
-              AND message.version=source.row_version AND message.kind='changes_distributed'
-        ) AS communicated
-        FROM public.qms_customer_requirement_versions AS source
-        WHERE source.tenant_id=:tenant AND source.unit_id=:unit
-          AND source.requirement_id=:requirement AND source.status='approved'
-        ORDER BY source.row_version DESC LIMIT 1
-    """),
-        key,
-    ).one_or_none()
-    if row is not None:
-        return int(row.row_version), bool(row.communicated)
-    if not db.scalar(
-        text("""
-        SELECT EXISTS(SELECT FROM public.qms_customer_requirement_versions
-            WHERE tenant_id=:tenant AND unit_id=:unit AND requirement_id=:requirement)
-    """),
-        key,
-    ):
-        raise HTTPException(404, "customer requirement not found")
-    return None, False
-
-
 def _latest(db: Session, key: dict[str, UUID], release_id: UUID) -> ReleaseView:
     row = (
         db.execute(
@@ -221,7 +193,7 @@ def list_releases(
 ) -> ReleasePage:
     actor = _scope(db, auth, unit_id, response)
     key = _key(actor, unit_id, requirement_id)
-    approved, communicated = _source(db, key)
+    approved, communicated = approved_source(db, key)
     can_manage, can_authorize = db.execute(
         text("""
         SELECT public.qms_has_capability('product_releases.manage', :unit),
@@ -385,7 +357,7 @@ def create(
 ) -> ReleaseView:
     actor = _scope(db, auth, unit_id, response, _MANAGE)
     key = _key(actor, unit_id, requirement_id)
-    approved, _ = _source(db, key)
+    approved, _ = approved_source(db, key)
     if approved != body.source_version:
         raise HTTPException(409, "select the current approved customer requirement")
     return _save(db, actor, request, key, body.release_id, 1, body.source_version, body, "created")

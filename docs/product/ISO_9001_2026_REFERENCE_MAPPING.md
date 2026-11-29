@@ -8,7 +8,7 @@ Perfect Match QMS usa ISO 9001:2026 como referencia de diseño y trazabilidad. L
 
 ## Mapa de cobertura
 
-El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre los capítulos 4 y 10. El mapa registra **26 con apoyo parcial, 1 sin flujo específico y 0 con cobertura integral verificada**. El apoyo parcial incluye guías y módulos compartidos. Cada fila agrupa sus subapartados, por lo que el conteo describe la cobertura funcional del producto.
+El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre los capítulos 4 y 10. El mapa registra **27 con apoyo parcial, 0 sin flujo específico y 0 con cobertura integral verificada**. El apoyo parcial incluye guías y módulos compartidos. Cada fila agrupa sus subapartados, por lo que el conteo describe la cobertura funcional del producto.
 
 | Capítulo | Cláusulas | Con apoyo parcial | Sin flujo específico |
 | --- | ---: | ---: | ---: |
@@ -16,10 +16,10 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 | 5 · Liderazgo | 3 | 3 | 0 |
 | 6 · Planificación | 3 | 3 | 0 |
 | 7 · Soporte | 5 | 5 | 0 |
-| 8 · Operación | 7 | 6 | 1 |
+| 8 · Operación | 7 | 7 | 0 |
 | 9 · Evaluación | 3 | 3 | 0 |
 | 10 · Mejora | 2 | 2 | 0 |
-| **Total** | **27** | **26** | **1** |
+| **Total** | **27** | **27** | **0** |
 
 | Cláusula | Intención operativa | Cobertura actual | Pendiente principal |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 | 7.5 | Información documentada | Parcial/implementado en documentos controlados | Metadatos completos, distribución, retención, disposición y control de cambios |
 | 8.1 | Planificación y control operacional | Parcial: procesos, acciones y workflows | Criterios operativos, controles por proceso y evidencia de ejecución |
 | 8.2 | Requisitos de productos y servicios y comunicación con clientes | Parcial. Registro por unidad con determinación y revisión previa, confirmación de solicitudes verbales, control de versiones, decisiones independientes, bitácora de comunicaciones y constancia de cambios comunicados | Vínculos a órdenes, expedientes de partes interesadas y revisiones documentales. Gestión operativa de quejas, propiedad y contingencias. Difusión y acuses controlados |
-| 8.3 | Diseño y desarrollo | Pendiente funcional | Plan, entradas, controles, salidas, cambios y verificación/validación |
+| 8.3 | Diseño y desarrollo | Parcial. Expediente ligado al requisito aprobado, con planificación, entradas, salidas y registros separados de revisión, verificación y validación. Cambios con evaluación de impacto, acciones preventivas, controles nuevos y aprobación independiente | Evidencias enlazadas, planificación por etapas y responsables asignables, trazabilidad por requisito y transferencia a la liberación. Diseños sin un expediente de cliente |
 | 8.4 | Proveedores externos | Parcial. Controles, riesgos y no conformidades admiten clasificar registros de proveedores | Registro de proveedores y flujos de evaluación, selección, seguimiento y comunicación de requisitos |
 | 8.5 | Producción y prestación del servicio | Parcial | Instrucciones controladas, identificación, trazabilidad, liberación y cambios |
 | 8.6 | Liberación de productos y servicios | Parcial. Liberación ordinaria por entrega y versión aprobada del requisito. Registra etapa, criterio, resultado, referencia de evidencia e historial. Exige verificaciones satisfactorias y autorización independiente | Concesiones excepcionales, vínculos directos con evidencias controladas, catálogo general y sincronización con la entrega real |
@@ -57,7 +57,7 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 2. Cada paso debe mostrar: requisito, responsable, entradas, salida esperada, evidencia, estado, brecha y siguiente acción.
 3. La unidad organizacional limita el alcance de la evidencia; el tenant mantiene aislamiento entre empresas.
 4. Las aprobaciones, liberaciones, acciones correctivas y revisiones deben conservar segregación de funciones y auditoría inmutable.
-5. Diseño y desarrollo (8.3) es la única cláusula principal sin flujo específico y la siguiente prioridad propuesta. Las brechas parciales de cada capítulo se conservan en la tabla.
+5. Las 27 cláusulas principales cuentan con apoyo funcional parcial. La tabla conserva las brechas que deben cerrarse y verificarse en cada capítulo.
 
 ## Trabajo pendiente de contexto
 

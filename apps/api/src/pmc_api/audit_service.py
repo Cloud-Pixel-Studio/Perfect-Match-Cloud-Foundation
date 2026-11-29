@@ -56,6 +56,10 @@ OPERATIONAL_RELEASE_ACTIONS = {
     f"product_release.{action}": "operational_release"
     for action in ("created", "revised", "authorized", "cancelled")
 }
+DESIGN_DEVELOPMENT_ACTIONS = {
+    f"design_development.{action}": "design_development"
+    for action in ("created", "revised", "approved", "returned")
+}
 QMS_PROJECT_ACTIONS = {
     **{
         action: "qms_project"
@@ -755,6 +759,7 @@ def _record(
         **MANAGEMENT_REVIEW_ACTIONS,
         **CUSTOMER_REQUIREMENT_ACTIONS,
         **OPERATIONAL_RELEASE_ACTIONS,
+        **DESIGN_DEVELOPMENT_ACTIONS,
         **QMS_PROJECT_REFERENCE_ACTIONS,
         **CONTROL_ACTIONS,
         **RISK_ACTIONS,
@@ -1128,6 +1133,40 @@ def record_operational_release(
         db,
         action=action,
         resource_type=OPERATIONAL_RELEASE_ACTIONS[action],
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
+        actor_role=actor_role,
+        resource_id=resource_id,
+        request_id=request_id,
+        new_values={
+            "unit_id": str(unit_id),
+            "requirement_id": str(requirement_id),
+            "source_version": source_version,
+            "row_version": row_version,
+        },
+    )
+
+
+def record_design_development(
+    db: Session,
+    *,
+    action: str,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_display_name: str,
+    actor_role: str,
+    resource_id: UUID,
+    request_id: UUID,
+    unit_id: UUID,
+    requirement_id: UUID,
+    source_version: int,
+    row_version: int,
+) -> AuditEvent:
+    return _record(
+        db,
+        action=action,
+        resource_type=DESIGN_DEVELOPMENT_ACTIONS[action],
         tenant_id=tenant_id,
         actor_user_id=actor_user_id,
         actor_display_name=actor_display_name,

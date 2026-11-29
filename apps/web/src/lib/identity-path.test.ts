@@ -13,6 +13,10 @@ test("resource UUIDs are accepted for organization and workflow routes", () => {
   expect(isAllowedIdentityPath(["customer-requirements", id, "releases", id, "versions"])).toBe(true);
   expect(isAllowedIdentityPath(["customer-requirements", id, "releases", id, "decision"])).toBe(true);
   expect(isAllowedIdentityPath(["customer-requirements", id, "releases", "invalid", "decision"])).toBe(false);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "designs"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "designs", id, "versions"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "designs", id, "decision"])).toBe(true);
+  expect(isAllowedIdentityPath(["customer-requirements", id, "designs", id, "delete"])).toBe(false);
   expect(isAllowedIdentityPath(["customer-requirements", "other", "versions"])).toBe(false);
   expect(isAllowedIdentityPath(["customer-requirements", id, "export"])).toBe(false);
   expect(isAllowedIdentityPath(["context", "interested-parties", id, "history"])).toBe(true);

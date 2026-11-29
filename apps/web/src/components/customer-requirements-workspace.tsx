@@ -5,6 +5,7 @@ import { loadGuideUnits, type GuideUnit } from "../lib/guided-journey-data";
 import { Pagination, scoped, size, usePage, type Page } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 import { OperationalReleases } from "./operational-releases";
+import { DesignDevelopment } from "./design-development";
 
 const topics = {
   customer: "Customer requirements, delivery and post-delivery work",
@@ -40,7 +41,7 @@ type Contact = {
   kind: keyof typeof communicationTypes; occurred_on: string; channel: string;
   counterpart: string; reference: string; summary: string; actor_name: string;
 };
-type Records = Page<Requirement> & { can_manage: boolean; can_read_releases: boolean };
+type Records = Page<Requirement> & { can_manage: boolean; can_read_releases: boolean; can_read_designs: boolean };
 type Editor =
   | { kind: "create"; id: string }
   | { kind: "revise" | "decide"; record: Requirement }
@@ -119,10 +120,10 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
   const [historyOffset, setHistoryOffset] = useState(0);
   const [contactOffset, setContactOffset] = useState(0);
   const [selectedId, setSelectedId] = useState("");
-  const [panel, setPanel] = useState<"history" | "communications" | "releases" | null>(null);
+  const [panel, setPanel] = useState<"history" | "communications" | "releases" | "designs" | null>(null);
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [releaseEditing, setReleaseEditing] = useState(false);
+  const [relatedEditing, setRelatedEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -140,9 +141,9 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
   const belongs = (item: Version | Contact) => item.unit_id === unitId && item.requirement_id === selected?.requirement_id;
   const historyPage = history?.page?.items.every(belongs) ? history.page : null;
   const contactPage = communications?.page?.items.every(belongs) ? communications.page : null;
-  const editing = Boolean(editor) || releaseEditing;
-  const trackRelease = useCallback((value: boolean) => {
-    setReleaseEditing(value);
+  const editing = Boolean(editor) || relatedEditing;
+  const trackRelatedDraft = useCallback((value: boolean) => {
+    setRelatedEditing(value);
     onDraftChange(value);
   }, [onDraftChange]);
 
@@ -278,6 +279,8 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
               onClick={() => setPanel(panel === "communications" ? null : "communications")}>Communications</button>
             {verified.can_read_releases && <button className="cc-secondary" type="button" aria-expanded={panel === "releases"} disabled={editing}
               onClick={() => setPanel(panel === "releases" ? null : "releases")}>Delivery releases</button>}
+            {verified.can_read_designs && <button className="cc-secondary" type="button" aria-expanded={panel === "designs"} disabled={editing}
+              onClick={() => setPanel(panel === "designs" ? null : "designs")}>Design and development</button>}
           </div>
           {panel === "history" && <section className="cc-form" aria-label="Requirement version history">
             {!history && <RecordWorkspaceSkeleton label="Loading requirement history" />}
@@ -300,7 +303,10 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
           </section>}
           {panel === "releases" && verified.can_read_releases && <OperationalReleases
             key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
-            locked={Boolean(editor)} onEditingChange={trackRelease} />}
+            locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
+          {panel === "designs" && verified.can_read_designs && <DesignDevelopment
+            key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
+            locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
         </section>}
       </div>
     </>}

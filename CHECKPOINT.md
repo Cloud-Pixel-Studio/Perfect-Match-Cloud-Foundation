@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Diseño y desarrollo ISO 8.3 · 29 noviembre 2026
+- **Quality operations → Customer requirements → Design and development** conserva planificación, entradas, salidas, revisión, verificación y validación por versión. La aprobación exige una persona independiente y la versión vigente del requisito del cliente.
+- `0074_design_development` conserva la última aprobación durante un cambio. Una nueva base exige evaluar impacto, documentar acciones preventivas y repetir los controles. Pasaron 88 integraciones con PostgreSQL, 382 unitarias web, 45 recorridos con API simulada, Axe móvil, lint, tipos y compilación. Se comprobaron aplicación, reversión en vacío y veto a revertir con historial.
+- Código `CP-DESIGN-DEVELOPMENT-00-20261129T213323Z` cotejado. Base sintética `CP-DESIGN-DEVELOPMENT-DB-20261129T213323Z` restaurada en instancia aislada sobre `0073` con dos versiones de liberación y RLS forzada. Entrega en PR #70. Pendientes CI y demo.
+- Matriz ISO de 27 cláusulas principales, todas con apoyo parcial y ninguna con cobertura integral verificada. En 8.3 quedan vínculos directos a evidencias, responsables asignables por etapa, trazabilidad por requisito, diseños internos y transferencia a liberación.
+
 ## Liberación ordinaria ISO 8.6 · 29 noviembre 2026
 - **Quality operations → Customer requirements → Delivery releases** registra entregas por unidad. Cada liberación conserva la versión aprobada del requisito, las etapas y sus criterios, resultados y referencias de evidencia. Solo una persona autorizada que no editó el borrador puede liberar.
 - `0073_operational_releases` bloquea liberaciones con verificaciones pendientes o fallidas, versiones sustituidas, cambios aprobados sin comunicación registrada y referencias de entrega duplicadas dentro del expediente. Pasaron 85 integraciones con PostgreSQL, 382 unitarias web, 43 recorridos de regresión y un recorrido de liberación con API simulada y Axe móvil. Pasaron lint, tipos y compilación.

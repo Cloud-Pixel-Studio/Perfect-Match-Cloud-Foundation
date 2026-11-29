@@ -112,6 +112,7 @@ class RequirementPage(BaseModel):
     has_more: bool
     can_manage: bool
     can_read_releases: bool
+    can_read_designs: bool
 
 
 class VersionPage(BaseModel):
@@ -183,6 +184,35 @@ def _params(
     }
 
 
+def approved_source(db: Session, key: dict[str, UUID]) -> tuple[int | None, bool]:
+    row = db.execute(
+        text("""
+        SELECT source.row_version, source.cycle=1 OR EXISTS (
+            SELECT FROM public.qms_customer_requirement_communications AS message
+            WHERE message.tenant_id=source.tenant_id AND message.unit_id=source.unit_id
+              AND message.requirement_id=source.requirement_id
+              AND message.version=source.row_version AND message.kind='changes_distributed'
+        ) AS communicated
+        FROM public.qms_customer_requirement_versions AS source
+        WHERE source.tenant_id=:tenant AND source.unit_id=:unit
+          AND source.requirement_id=:requirement AND source.status='approved'
+        ORDER BY source.row_version DESC LIMIT 1
+    """),
+        key,
+    ).one_or_none()
+    if row is not None:
+        return int(row.row_version), bool(row.communicated)
+    if not db.scalar(
+        text("""
+        SELECT EXISTS(SELECT FROM public.qms_customer_requirement_versions
+            WHERE tenant_id=:tenant AND unit_id=:unit AND requirement_id=:requirement)
+    """),
+        key,
+    ):
+        raise HTTPException(404, "customer requirement not found")
+    return None, False
+
+
 def _latest(db: Session, actor: OrganizationActor, unit: UUID, identifier: UUID) -> RequirementView:
     row = (
         db.execute(
@@ -220,11 +250,12 @@ def list_requirements(
     offset: Offset = 0,
 ) -> RequirementPage:
     actor = _scope(db, auth, unit_id, response)
-    can_manage, can_review, can_read_releases = db.execute(
+    can_manage, can_review, can_read_releases, can_read_designs = db.execute(
         text("""
         SELECT public.qms_has_capability('customer_requirements.manage', :unit),
                public.qms_has_capability('customer_requirements.review', :unit),
-               public.qms_has_capability('product_releases.read', :unit)
+               public.qms_has_capability('product_releases.read', :unit),
+               public.qms_has_capability('design_development.read', :unit)
     """),
         {"unit": unit_id},
     ).one()
@@ -277,6 +308,7 @@ def list_requirements(
         has_more=len(items) > limit,
         can_manage=bool(can_manage),
         can_read_releases=bool(can_read_releases),
+        can_read_designs=bool(can_read_designs),
     )
 
 
