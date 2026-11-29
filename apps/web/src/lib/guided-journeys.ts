@@ -4,7 +4,7 @@ import type { GuideRecord, GuideResource, GuideSnapshot } from "./guided-journey
 export type GuideStep = {
   id: string; title: string; why: string; instructions: string[];
   expected: string; doneWhen: string; resource?: GuideResource;
-  workspace?: WorkspaceId; productGap?: string; limitation?: string;
+  workspace?: WorkspaceId; productGap?: string; limitation?: string; unitRegister?: "management-reviews";
 };
 export type GuideJourney = {
   id: "initial" | "improve" | "transition" | "migrate" | "audit" | "expand";
@@ -73,12 +73,15 @@ const normative = pending("normative-profile", "Confirm the standard, edition an
   "A reviewed versioned profile and an applicability matrix for the project.",
   "The authorized profile has been released and the project's applicability decisions are reviewed.",
   "Versioned ISO profiles, requirement mappings and project applicability are not implemented. This guide cannot approve an ISO profile.");
-const management = pending("management-review", "Review performance and management decisions",
-  "Preparation includes performance, resources and leadership decisions, not only a collection of documents.",
-  ["Identify the objectives, measurements, training needs and management review inputs relevant to this project.", "Review unresolved gaps and decisions with the accountable leadership before accepting a readiness conclusion."],
-  "Traceable performance information, competence support and management review decisions.",
-  "The required inputs have been evaluated and leadership has recorded decisions and follow-up responsibilities.",
-  "Quality objectives and employee training have their own records. Management review and the consolidated performance decision remain pending.");
+const management: GuideStep = {
+  id: "management-review", title: "Review performance and management decisions",
+  why: "Review performance, resources and strategic alignment with the people accountable for the quality system.",
+  instructions: ["Identify the objectives, measurements, training needs and management review inputs relevant to this project.", "Use Management reviews for the selected unit to record leadership decisions and preserve independently approved minutes."],
+  expected: "Traceable performance information, competence support and management review decisions.",
+  doneWhen: "The required inputs have been evaluated and leadership has recorded decisions and follow-up responsibilities.",
+  unitRegister: "management-reviews",
+  productGap: "Linking the unit register with a project, source evidence, consolidated metrics and tracked follow-up remains pending.",
+};
 const execution = pending("execute-audit", "Execute the audit and follow up findings",
   "Planning and readiness diagnostics must remain separate from an executed audit and its conclusions.",
   ["Identify the evidence and findings workflow needed for the planned evaluation.", "When execution is available, record findings, follow-up actions and an independently reviewed report through its authorized workflow."],
@@ -128,7 +131,7 @@ export const journeys: GuideJourney[] = [
 ];
 
 export type GuideStepObservation = {
-  kind: "feature_pending" | "choose_unit" | "loaded" | "restricted" | "unavailable";
+  kind: "feature_pending" | "choose_unit" | "in_register" | "loaded" | "restricted" | "unavailable";
   records: GuideRecord[]; qualified: number; limited: boolean; message: string;
 };
 const recordedSignals: Record<GuideResource, string> = {
@@ -144,7 +147,12 @@ const recordedSignals: Record<GuideResource, string> = {
 /** Observations describe existing records, never completion of a project or ISO requirement. */
 export function observeGuideStep(step: GuideStep, snapshot: GuideSnapshot | null): GuideStepObservation {
   const empty = { records: [], qualified: 0, limited: false };
-  if (step.productGap) return { ...empty, kind: "feature_pending", message: step.productGap };
+  if (snapshot && step.unitRegister === "management-reviews") {
+    return snapshot.canReadContext
+      ? { ...empty, kind: "in_register", message: "Open Management reviews above to inspect the minutes for the selected unit." }
+      : { ...empty, kind: "restricted", message: "The selected unit requires context read access to open Management reviews." };
+  }
+  if (step.productGap && !step.unitRegister) return { ...empty, kind: "feature_pending", message: step.productGap };
   if (!snapshot || !step.resource) return { ...empty, kind: "choose_unit", message: "Choose an organizational unit to inspect the records you are authorized to read." };
   const resource = snapshot.resources[step.resource];
   if (resource.kind !== "loaded") return { ...empty, kind: resource.kind, message: resource.kind === "restricted" ? "A required read responsibility is not assigned in this unit. No absence or completion is inferred." : "The records could not be verified. No absence or completion is inferred." };

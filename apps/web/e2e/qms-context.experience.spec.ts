@@ -324,6 +324,95 @@ test("the implementation guide records a measurable objective and its result", a
   await record.screenshot({ path: info.outputPath("iso-quality-objective-mobile.png") });
 });
 
+test("leadership minutes keep drafts and the independent approval at mobile width", async ({ page }, info) => {
+  const state = await fixture(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  let reviewing = false;
+  type Minutes = { review_id: string; row_version: number; status: "draft" | "approved"; actor_name: string } & Record<string, unknown>;
+  const versions: Minutes[] = [];
+  await page.route("**/api/identity/management-reviews**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const ok = (json: unknown, status = 200) => route.fulfill({ json, status, headers: { "X-Tenant-ID": tenant } });
+    const current = versions[0];
+    expect(url.searchParams.get("unit_id")).toBe(firstUnit);
+    const path = url.pathname.split("/").at(-1);
+    if (request.method() === "GET") {
+      const items = path === "versions" ? versions : current ? [{ ...current, can_approve: reviewing && current.status === "draft" }] : [];
+      return ok({ items, has_more: false, can_manage: !reviewing, can_review: reviewing });
+    }
+    expect(request.headers()["x-csrf-token"]).toBe(csrf);
+    const payload = request.postDataJSON();
+    if (path === "approve") {
+      expect(reviewing).toBe(true);
+      expect(payload).toEqual({ expected_version: 2 });
+      const approved: Minutes = { ...current, status: "approved", row_version: 3, actor_name: "Synthetic director" };
+      versions.unshift(approved);
+      return ok(approved, 201);
+    }
+    expect(reviewing).toBe(false);
+    if (path === "versions") {
+      expect(payload.expected_version).toBe(1);
+      expect(Object.keys(payload.inputs)).toHaveLength(14);
+      expect(payload.results.resource_needs).toBe("Approve an additional inspection workstation.");
+    }
+    const draft: Minutes = { ...current, ...payload, tenant_id: tenant, unit_id: firstUnit, row_version: versions.length + 1,
+      status: "draft", actor_name: "Synthetic coordinator", created_at: "2026-11-28T15:00:00Z" };
+    versions.unshift(draft);
+    return ok(draft, 201);
+  });
+  const select = page.getByRole("combobox", { name: "Organizational unit", exact: true });
+  const review = page.getByRole("region", { name: "Management reviews", exact: true });
+  await page.goto("/#implementation-guide-heading");
+  await select.selectOption(firstUnit);
+  await review.getByRole("button", { name: "Open management reviews" }).click();
+  await review.getByRole("button", { name: "New review draft" }).click();
+  const form = review.getByRole("form", { name: "Management review minutes" });
+  await expect(select).toBeDisabled();
+  await form.getByLabel("Review title").fill("Quarterly quality review");
+  await form.getByLabel("Meeting date").fill("2026-11-28");
+  await form.getByRole("button", { name: "Save draft" }).click();
+  await expect(review.getByText("Review draft saved.")).toBeVisible();
+  await review.getByRole("button", { name: "Revise draft" }).click();
+  await form.getByLabel("Next review date").fill("2027-02-28");
+  await form.getByLabel("Attendees").fill("Quality and Operations Directors");
+  await form.getByLabel("Leadership assessment").fill("Quality priorities remain aligned with operations.");
+  await form.getByText("Review inputs", { exact: true }).click();
+  for (const field of await form.locator('details:first-of-type textarea').all()) {
+    await field.fill("Leadership discussed this topic and confirmed the current status.");
+  }
+  await form.getByText("Management decisions", { exact: true }).click();
+  await form.getByLabel("Improvement decisions and commitments").fill("Quality will pilot a revised checklist in December.");
+  await form.getByLabel("Changes needed in the quality system").fill("Update the receiving procedure in January.");
+  await form.getByLabel("Resource decisions").fill("Approve an additional inspection workstation.");
+  await form.getByRole("button", { name: "Save draft" }).click();
+  await expect(review.getByText("Draft version saved.")).toBeVisible();
+  await expect(review.getByRole("button", { name: "Approve minutes" })).toHaveCount(0);
+  reviewing = true;
+  state.useReviewer();
+  await page.reload();
+  await select.selectOption(firstUnit);
+  await review.getByRole("button", { name: "Open management reviews" }).click();
+  await review.getByRole("button", { name: "Approve minutes" }).click();
+  await review.getByRole("button", { name: "Confirm approval" }).click();
+  await expect(review.getByText("Minutes approved.")).toBeVisible();
+  await review.getByRole("button", { name: "Review history" }).click();
+  await expect(review.getByText("Version 1 · Draft · Synthetic coordinator", { exact: false })).toBeVisible();
+  await expect(review.getByText("Version 3 · Approved · Synthetic director", { exact: false })).toBeVisible();
+  const selected = review.getByRole("region", { name: "Selected management review" });
+  await selected.locator(":scope > details").getByText("Management decisions · 3 of 3", { exact: true }).click();
+  await expect(selected.locator(":scope > details[open]")
+    .getByText("Approve an additional inspection workstation.", { exact: true })).toBeVisible();
+  const a11y = await new AxeBuilder({ page }).include('[aria-labelledby="management-reviews-heading"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(a11y.violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await review.screenshot({
+    path: info.outputPath("iso-management-review-mobile.png"),
+    style: ".qms-app-topbar, .skip-link { visibility: hidden !important; }",
+  });
+});
+
 test("author and independent reviewer use the guided register at mobile width", async ({ page }) => {
   const state = await fixture(page);
   await page.setViewportSize({ width: 375, height: 812 });

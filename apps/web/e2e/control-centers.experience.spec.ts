@@ -197,6 +197,8 @@ test("company administration saves employee profiles and rejects an unexpected c
   const a11y = await new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(a11y.violations).toEqual([]);
   await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator('.cc-workspace .cc-pick[aria-pressed="true"] strong')).toHaveCSS("color", "rgb(106, 210, 202)");
   const darkA11y = await new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(darkA11y.violations).toEqual([]);
   await profile.screenshot({ path: info.outputPath("authenticated-employee-mobile.png") });
@@ -262,7 +264,7 @@ test("the company profile uploads and displays a private employee portrait", asy
   expect((await scan()).violations).toEqual([]);
   await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.locator('.cc-workspace .cc-pick[aria-pressed="true"] strong')).toHaveCSS("color", "rgb(106, 210, 202)");
   expect((await scan()).violations).toEqual([]);
   await panel.screenshot({ path: info.outputPath("employee-private-portrait-mobile.png") });
   await panel.getByRole("button", { name: "Remove photo" }).click();

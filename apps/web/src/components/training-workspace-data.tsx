@@ -29,7 +29,7 @@ export async function scoped<T>(path: string, tenantId: string, signal: AbortSig
   return result.json() as Promise<T>;
 }
 
-export function usePage<T extends Scoped, P extends Page<T> = Page<T>>(tenantId: string, path: string | null, revision: number) {
+export function usePage<T extends Pick<Scoped, "tenant_id">, P extends Page<T> = Page<T>>(tenantId: string, path: string | null, revision: number) {
   const [loaded, setLoaded] = useState<Loaded<P> | null>(null);
   const key = `${tenantId}:${path}:${revision}`;
   useEffect(() => {

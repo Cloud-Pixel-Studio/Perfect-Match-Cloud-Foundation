@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Generic, Literal, TypeVar
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -117,8 +117,11 @@ class MeasurementView(BaseModel):
     target_met: bool
 
 
-class ObjectivePage[T: BaseModel](BaseModel):
-    items: list[T]
+ObjectiveItem = TypeVar("ObjectiveItem", bound=BaseModel)
+
+
+class ObjectivePage(BaseModel, Generic[ObjectiveItem]):  # noqa: UP046 -- CI scanner syntax.
+    items: list[ObjectiveItem]
     has_more: bool
     can_manage: bool
 

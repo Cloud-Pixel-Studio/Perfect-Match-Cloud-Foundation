@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Revisión por la dirección ISO 9.3 · 28 noviembre 2026
+- **Implementation guide → Management reviews** registra actas por unidad, con 14 temas de entrada, tres clases de decisión, evaluación de dirección y próxima revisión. Conserva borradores, versiones y autor. La aprobación exige acta completa y permiso de revisión. Quienes participaron en el borrador quedan excluidos de esa aprobación.
+- `0071_management_reviews` protege el aislamiento de empresa y unidad, impide alterar el acta aprobada y bloquea una reversión con historial. Pasaron 79 pruebas de integración en el conjunto de empresa y 202 en el de procesos. Se corrigió el fixture de procesos para incluir las tablas de formación que referencian revisiones documentales. Pasaron 381 unitarias web, 28 recorridos con API simulada, Axe a 375 px en actas, lint, tipos y compilación.
+- Respaldo de código `CP-MANAGEMENT-REVIEW-00-20261129T021756Z` cotejado. Respaldo de BD sintética `CP-MANAGEMENT-REVIEW-DB-20261129T021756Z` restaurado sobre `0070` en otra instancia. Entrega en PR #70. Pendientes CI remota y validación en la demo.
+- Matriz ISO de 27 cláusulas principales. 24 con apoyo parcial, 3 sin flujo específico y ninguna con cobertura integral verificada. Para 9.3 quedan vínculos a evidencia, seguimiento de compromisos y consolidación entre unidades. Siguiente módulo propuesto: requisitos del cliente (8.2).
+
 ## Objetivos de calidad ISO 6.2 · 28 noviembre 2026
 - **Implementation guide → Quality objectives** permite planificar por unidad y registrar mediciones. Cada lectura conserva la meta y versión con la que se evaluó. Cambios y retiros conservan el historial y el actor en bitácora. Lectura y gestión siguen los permisos de contexto de la unidad.
 - `0070_quality_objectives` pasó aplicación y reversión en vacío, y vetó revertir con historial. Pasaron 162 pruebas generales de API, 76 de integración con PostgreSQL, 380 unitarias web, 27 recorridos con API simulada y compilación. Se comprobaron permisos, mediciones históricas, reintentos y accesibilidad del registro a 375 px.

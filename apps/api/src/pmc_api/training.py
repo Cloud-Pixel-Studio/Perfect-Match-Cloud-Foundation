@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Generic, Literal, TypeVar
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -98,8 +98,11 @@ class AssignmentView(BaseModel):
     row_version: int
 
 
-class TrainingPage[T: BaseModel](BaseModel):
-    items: list[T]
+TrainingItem = TypeVar("TrainingItem", bound=BaseModel)
+
+
+class TrainingPage(BaseModel, Generic[TrainingItem]):  # noqa: UP046 -- CI scanner syntax.
+    items: list[TrainingItem]
     has_more: bool
 
 

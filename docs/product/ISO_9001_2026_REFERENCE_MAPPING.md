@@ -8,7 +8,7 @@ Perfect Match QMS usa ISO 9001:2026 como referencia de diseño y trazabilidad. L
 
 ## Mapa de cobertura
 
-El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre los capítulos 4 y 10. El mapa registra **23 con apoyo parcial, 4 sin flujo específico y 0 con cobertura integral verificada**. El apoyo parcial incluye guías y módulos compartidos. Cada fila agrupa sus subapartados, por lo que el conteo describe la cobertura funcional del producto.
+El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre los capítulos 4 y 10. El mapa registra **24 con apoyo parcial, 3 sin flujo específico y 0 con cobertura integral verificada**. El apoyo parcial incluye guías y módulos compartidos. Cada fila agrupa sus subapartados, por lo que el conteo describe la cobertura funcional del producto.
 
 | Capítulo | Cláusulas | Con apoyo parcial | Sin flujo específico |
 | --- | ---: | ---: | ---: |
@@ -17,9 +17,9 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 | 6 · Planificación | 3 | 3 | 0 |
 | 7 · Soporte | 5 | 5 | 0 |
 | 8 · Operación | 7 | 4 | 3 |
-| 9 · Evaluación | 3 | 2 | 1 |
+| 9 · Evaluación | 3 | 3 | 0 |
 | 10 · Mejora | 2 | 2 | 0 |
-| **Total** | **27** | **23** | **4** |
+| **Total** | **27** | **24** | **3** |
 
 | Cláusula | Intención operativa | Cobertura actual | Pendiente principal |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 | 8.7 | Salidas no conformes | Parcial: NCR/CAPA | Contención, disposición, concesión autorizada, revalidación y evidencia completa |
 | 9.1 | Seguimiento, medición, análisis y evaluación | Parcial. Indicadores, dashboard y registro histórico de mediciones con evaluación contra la meta vigente en su plan | Consolidación y tendencias por proceso, satisfacción del cliente y decisiones documentadas |
 | 9.2 | Auditoría interna | Parcial: planificación | Ejecución, independencia, hallazgos, informe, seguimiento y cierre |
-| 9.3 | Revisión por la dirección | Pendiente funcional | Entradas, decisiones, acciones, recursos y registro de revisión |
+| 9.3 | Revisión por la dirección | Parcial. Actas por unidad en la guía, con fecha de reunión y próxima revisión, evaluación de dirección, 14 temas de entrada, 3 clases de decisión, aprobación independiente e historial | Vínculos a fuentes versionadas, compromisos asignables con seguimiento y consolidación entre unidades |
 | 10.1 | Mejora continua | Parcial. Oportunidades, acciones y proyectos | Priorización, análisis de tendencias y evidencia de mejora sostenida |
 | 10.2 | No conformidad y acción correctiva | Parcial: NCR/CAPA/workflows | Causa, acción, eficacia, actualización de riesgos y cierre independiente |
 
@@ -57,7 +57,7 @@ El índice del PDF de referencia enumera **27 cláusulas de primer nivel** entre
 2. Cada paso debe mostrar: requisito, responsable, entradas, salida esperada, evidencia, estado, brecha y siguiente acción.
 3. La unidad organizacional limita el alcance de la evidencia; el tenant mantiene aislamiento entre empresas.
 4. Las aprobaciones, liberaciones, acciones correctivas y revisiones deben conservar segregación de funciones y auditoría inmutable.
-5. Las cuatro cláusulas sin flujo específico son 8.2, 8.3, 8.6 y 9.3. La secuencia propuesta empieza con revisión por la dirección, sigue con requisitos del cliente y liberación operativa y culmina con diseño y desarrollo. Las brechas parciales de cada capítulo se conservan en la tabla.
+5. Las tres cláusulas sin flujo específico son 8.2, 8.3 y 8.6. La secuencia propuesta comienza con requisitos del cliente, sigue con liberación operativa y culmina con diseño y desarrollo. Las brechas parciales de cada capítulo se conservan en la tabla.
 
 ## Trabajo pendiente de contexto
 

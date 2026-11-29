@@ -31,6 +31,7 @@ from pmc_api.internal_audit_independence import router as internal_audit_indepen
 from pmc_api.internal_audit_scope import router as internal_audit_scope_router
 from pmc_api.internal_audit_team import router as internal_audit_team_router
 from pmc_api.internal_audits import router as internal_audits_router
+from pmc_api.management_reviews import router as management_reviews_router
 from pmc_api.ncr_links import router as ncr_links_router
 from pmc_api.nonconformities import router as nonconformities_router
 from pmc_api.organization import router as organization_router
@@ -107,6 +108,7 @@ app.include_router(company_storage_router)
 app.include_router(qms_access_router)
 app.include_router(qms_context_router)
 app.include_router(quality_objectives_router)
+app.include_router(management_reviews_router)
 app.include_router(qms_party_document_links_router)
 app.include_router(qms_party_evidence_links_router)
 app.include_router(qms_party_process_links_router)
