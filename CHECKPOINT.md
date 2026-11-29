@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Piloto visual de interfaz · 29 noviembre 2026
+- **Customer requirements → Design and development** ocupa todo el ancho y prioriza el estado actual, la última versión aprobada, los tres controles de diseño y el historial. Usa los temas y tokens del producto.
+- Pasaron 382 pruebas unitarias web, 16 recorridos en Chromium con API simulada, lint, tipos y compilación. Axe sin incidencias en el panel a 375 y 768 px en tema claro y a 1280 px en oscuro. Se verificaron las capturas y la ausencia de la opción para el perfil sin permiso.
+- Respaldo cifrado de código `CP-VISUAL-INTERFACE-00-20261129T225514Z`, descifrado y cotejado. Rama `codex/design-interface-pilot` sobre `codex/company-control-design`.
+- Se agregó el rol `product_interface_designer`. La evaluación de Figma MCP, Penpot, OpenDesign, Stitch y Firefly queda en `docs/branding/TOOL-EVALUATION.md`. Figma está disponible para instalar. Pendientes el lienzo editable, CI remota y demo.
+
 ## Diseño y desarrollo ISO 8.3 · 29 noviembre 2026
 - **Quality operations → Customer requirements → Design and development** conserva planificación, entradas, salidas, revisión, verificación y validación por versión. La aprobación exige una persona independiente y la versión vigente del requisito del cliente.
 - `0074_design_development` conserva la última aprobación durante un cambio. Una nueva base exige evaluar impacto, documentar acciones preventivas y repetir los controles. Pasaron 88 integraciones con PostgreSQL, 382 unitarias web, 45 recorridos con API simulada, Axe móvil, lint, tipos y compilación. Se comprobaron aplicación, reversión en vacío y veto a revertir con historial.
