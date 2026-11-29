@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, CircleAlert, Clock3, FileCheck, Layers, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Pagination, scoped, size, usePage, type Page } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
@@ -85,14 +86,14 @@ function ControlEditor({ kind, current }: { kind: ControlKind; current?: Control
 
 function DesignDetails({ record }: { record: DesignVersion }) {
   return <>
-    <dl className="cc-facts">
+    <dl className="cc-facts design-facts">
       <div><dt>Customer requirement</dt><dd>Approved version {record.source_version}</dd></div>
       <div><dt>Design controls</dt><dd>{Object.values(record.controls).filter(control => control.result === "passed").length} of 3 passed</dd></div>
       {record.decision_note && <div><dt>Decision note</dt><dd className="cc-training-description">{record.decision_note}</dd></div>}
     </dl>
-    {sections.map(section => <details key={section.label}><summary>{section.label}</summary>
+    {sections.map(section => <details className="design-disclosure" key={section.label}><summary>{section.label}</summary>
       <NotesDetails fields={section.fields} notes={record.notes} /></details>)}
-    <details><summary>Review, verification and validation</summary>
+    <details className="design-disclosure"><summary>Review, verification and validation</summary>
       <dl className="cc-facts">{controlKinds.map(kind => {
         const control = record.controls[kind];
         return <div key={kind}><dt>{controlFields[kind].label}</dt>
@@ -101,8 +102,21 @@ function DesignDetails({ record }: { record: DesignVersion }) {
           {control?.actions && <dd className="cc-training-description">Findings or actions · {control.actions}</dd>}</div>;
       })}</dl>
     </details>
-    {record.is_change && <details><summary>Change impact</summary><NotesDetails fields={changeFields} notes={record.notes} /></details>}
+    {record.is_change && <details className="design-disclosure"><summary>Change impact</summary><NotesDetails fields={changeFields} notes={record.notes} /></details>}
   </>;
+}
+
+function ControlStatus({ record }: { record: DesignVersion }) {
+  return <ul className="design-controls" aria-label="Current control results">
+    {controlKinds.map(kind => {
+      const result = record.controls[kind]?.result ?? "pending";
+      const Icon = result === "passed" ? Check : result === "failed" ? CircleAlert : Clock3;
+      return <li key={kind} data-result={result}>
+        <span className="design-control-icon"><Icon size={17} aria-hidden="true" /></span>
+        <span><strong>{controlFields[kind].label}</strong><small>{results[result]}</small></span>
+      </li>;
+    })}
+  </ul>;
 }
 
 export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onEditingChange }: {
@@ -199,8 +213,13 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
 
   const original = editor?.kind === "revise" ? editor.record : null;
   const reset = editor?.kind === "revise" && editor.renewControls;
-  return <section className="cc-card cc-form" aria-labelledby="design-development-heading">
-    <header><h4 id="design-development-heading">Design and development</h4><p>Plan the design, check the results and retain the approved version.</p></header>
+  return <section id="design-development-panel" className="cc-card design-panel" aria-labelledby="design-development-heading">
+    <header className="design-panel-header">
+      <div className="design-panel-heading"><span className="design-panel-icon"><Layers size={20} aria-hidden="true" /></span>
+        <h4 id="design-development-heading">Design and development</h4></div>
+      {source !== null && verified?.can_manage && <button type="button" className="cc-primary" disabled={busy}
+        onClick={() => edit({ kind: "create", id: crypto.randomUUID(), source })}><Plus size={16} aria-hidden="true" />New design</button>}
+    </header>
     {notice && <p role="status" className="cc-notice">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     {!current && <RecordWorkspaceSkeleton label="Loading design and development records" />}
@@ -208,10 +227,8 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
       <button type="button" className="cc-secondary" disabled={locked} onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
     {verified && <>
       {source === null && <p>Approve a customer requirement before preparing a design baseline.</p>}
-      {source !== null && verified.can_manage && <div className="cc-actions"><button type="button" className="cc-primary" disabled={busy}
-        onClick={() => edit({ kind: "create", id: crypto.randomUUID(), source })}>New design</button></div>}
-      {editor && <form className="cc-form" aria-label={editor.kind === "review" ? "Design decision" : "Design draft"} onSubmit={submit}>
-        <fieldset className="cc-form" disabled={saving}>
+      {editor && <form className="cc-form design-editor" aria-label={editor.kind === "review" ? "Design decision" : "Design draft"} onSubmit={submit}>
+        <fieldset className="cc-form design-editor-fields" disabled={saving}>
           <legend>{editor.kind === "review" ? `Review design version ${editor.record.row_version}` : original ? "Revise design baseline" : "New design draft"}</legend>
           {editor.kind === "review" ? <>
             <label>Decision<select name="decision" defaultValue={editor.record.approval_ready ? "approved" : "changes_requested"}>
@@ -224,12 +241,12 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
             <p>Source · Approved requirement version {editor.source}</p>
             {editor.kind === "create" && <label>Design reference<input name="reference" required maxLength={80} /></label>}
             <label>Design title<input name="title" required maxLength={160} defaultValue={original?.title} /></label>
-            {sections.map(section => <details key={section.label}><summary>{section.label}</summary>
+            {sections.map(section => <details className="design-disclosure" key={section.label}><summary>{section.label}</summary>
               <NotesFields fields={section.fields} notes={original?.notes} /></details>)}
-            {(reset || original?.is_change) && <details open><summary>Change impact</summary>
+            {(reset || original?.is_change) && <details className="design-disclosure" open><summary>Change impact</summary>
               <NotesFields fields={changeFields} notes={reset ? undefined : original?.notes} /></details>}
             {reset ? <p>Save this new baseline before recording fresh review, verification and validation results.</p>
-              : <details><summary>Review, verification and validation</summary><div className="cc-form">
+              : <details className="design-disclosure"><summary>Review, verification and validation</summary><div className="cc-form design-editor-controls">
                 {controlKinds.map(kind => <ControlEditor key={kind} kind={kind} current={original?.controls[kind]} />)}
               </div></details>}
             <p>Record the applicable information or explain why a topic does not apply.</p>
@@ -239,7 +256,9 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
           {editor.kind === "review" ? "Record design decision" : "Save design draft"}
         </button><button className="cc-secondary" type="button" disabled={saving} onClick={() => edit(null)}>Back</button></div>
       </form>}
-      <section aria-label="Browse design baselines" className="cc-form">
+      <div className={selected ? "design-records" : "design-records design-records-empty"}>
+      <section aria-label="Browse design baselines" className="design-index">
+        <h5>Design records</h5>
         {!records.length && <p>No designs recorded for this requirement.</p>}
         <ul className="cc-person-list">{records.map(record => <li key={record.design_id}>
           <button type="button" className="cc-pick" disabled={busy} aria-pressed={selected?.design_id === record.design_id}
@@ -250,12 +269,19 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
         <Pagination offset={offset} hasMore={verified.has_more} pending={busy}
           onChange={value => { setOffset(value); setVersionOffset(0); setShowHistory(false); }} />
       </section>
-      {selected && <section className="cc-form" aria-label="Selected design baseline">
-        <h5>{selected.title}</h5>
-        <p>{statuses[selected.status]} · {selected.actor_name} · <time dateTime={selected.created_at}>{new Date(selected.created_at).toLocaleString()}</time></p>
+      {selected && <section className="design-selected" aria-label="Selected design baseline">
+        <div className="design-record-heading">
+          <p className="design-record-reference">{selected.reference} · Version {selected.row_version}</p>
+          <h5>{selected.title}</h5>
+          <p className="design-record-meta"><span className="design-status" data-status={selected.status}>{statuses[selected.status]}</span>
+            {" · "}{selected.actor_name} · <time dateTime={selected.created_at}>{new Date(selected.created_at).toLocaleString()}</time></p>
+        </div>
         {selected.approved_version !== null && selected.row_version !== selected.approved_version &&
-          <p>Version {selected.approved_version} remains the last approved design. Open the history to inspect it.</p>}
-        {selected.source_version !== source && <p>A newer approved customer requirement is available. Record its impact and repeat the controls for the new baseline.</p>}
+          <div className="design-baseline"><FileCheck size={19} aria-hidden="true" />
+            <p>Version {selected.approved_version} remains the last approved design. Open the history to inspect it.</p></div>}
+        {selected.source_version !== source && <div className="design-baseline"><CircleAlert size={19} aria-hidden="true" />
+          <p>A newer approved customer requirement is available. Record its impact and repeat the controls for the new baseline.</p></div>}
+        <ControlStatus record={selected} />
         <DesignDetails record={selected} />
         <div className="cc-actions">
           {source !== null && verified.can_manage && <button type="button" className="cc-secondary" disabled={busy}
@@ -267,16 +293,18 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
           <button type="button" className="cc-secondary" aria-expanded={showHistory}
             onClick={() => setShowHistory(value => !value)}>Design history</button>
         </div>
-        {showHistory && <section className="cc-form" aria-label="Design version history">
+        {showHistory && <section className="design-history" aria-label="Design version history">
+          <h6>Version history</h6>
           {!history && <RecordWorkspaceSkeleton label="Loading design history" />}
           {history && !historyPage && <p role="alert">Design history could not be verified.</p>}
-          {historyPage?.items.map(record => <details key={record.row_version}>
+          {historyPage?.items.map(record => <details className="design-disclosure" key={record.row_version}>
             <summary>Version {record.row_version} · {statuses[record.status]} · {record.actor_name} · {record.created_at.slice(0, 10)}</summary>
             <p>{record.title}</p><DesignDetails record={record} />
           </details>)}
           <Pagination offset={versionOffset} hasMore={historyPage?.has_more} pending={saving} onChange={setVersionOffset} />
         </section>}
       </section>}
+      </div>
     </>}
   </section>;
 }

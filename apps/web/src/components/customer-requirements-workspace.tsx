@@ -279,7 +279,8 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
               onClick={() => setPanel(panel === "communications" ? null : "communications")}>Communications</button>
             {verified.can_read_releases && <button className="cc-secondary" type="button" aria-expanded={panel === "releases"} disabled={editing}
               onClick={() => setPanel(panel === "releases" ? null : "releases")}>Delivery releases</button>}
-            {verified.can_read_designs && <button className="cc-secondary" type="button" aria-expanded={panel === "designs"} disabled={editing}
+            {verified.can_read_designs && <button className="cc-secondary" type="button" aria-expanded={panel === "designs"}
+              aria-controls={panel === "designs" ? "design-development-panel" : undefined} disabled={editing}
               onClick={() => setPanel(panel === "designs" ? null : "designs")}>Design and development</button>}
           </div>
           {panel === "history" && <section className="cc-form" aria-label="Requirement version history">
@@ -304,11 +305,11 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
           {panel === "releases" && verified.can_read_releases && <OperationalReleases
             key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
             locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
-          {panel === "designs" && verified.can_read_designs && <DesignDevelopment
-            key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
-            locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
         </section>}
       </div>
+      {selected && panel === "designs" && verified.can_read_designs && <DesignDevelopment
+        key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
+        locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
     </>}
   </>;
 }

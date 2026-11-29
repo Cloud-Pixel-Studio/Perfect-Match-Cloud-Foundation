@@ -13,13 +13,15 @@ The built-in `explorer` agent should first map code and active PRs. Then use the
 | saas_commercial_architect | Tenants, seats, ISO entitlements, billing contracts | Read only |
 | backend_engineer | FastAPI domain implementation | Assigned API files only |
 | frontend_engineer | Next.js QMS UI implementation | Assigned web files only |
+| product_interface_designer | Screen hierarchy, editable prototypes and role-aware interaction design | Assigned prototypes and visual specifications |
 | database_rls_reviewer | PostgreSQL RLS, migrations, data boundaries | Read only |
 | application_security_reviewer | OIDC, secrets, CVEs and release gates | Read only |
 | qa_automation_engineer | Isolated deterministic regression tests | Assigned test files only |
+| ux_accessibility_reviewer | Workflow usability, accessible interaction and responsive design | Read only |
 | platform_sre | Staging, backup/recovery, monitoring and release | Plan first; bounded infra changes |
 | independent_reviewer | Separate post-implementation review | Read only |
 
-Design Studio already has five creative role contracts in `.ai/agents/design-studio.yaml`. Reuse those contracts instead of introducing a second design asset agent stack.
+Design Studio has five creative role contracts in `.ai/agents/design-studio.yaml` for brand and media work. For an authenticated screen, use `product_interface_designer` for the design, `frontend_engineer` for implementation, and `ux_accessibility_reviewer` for independent critique. `qa_automation_engineer` can check the resulting screen with browser fixtures and visual comparisons.
 
 ## Operating sequence
 

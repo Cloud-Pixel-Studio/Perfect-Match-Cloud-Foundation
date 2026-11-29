@@ -8,7 +8,11 @@ const unit = "30000000-0000-4000-8000-000000000001";
 const requirementId = "40000000-0000-4000-8000-000000000001";
 const csrf = "synthetic-test-csrf-token";
 
-test("a design preserves three controls, its approver and the baseline during changes", async ({ page }, info) => {
+for (const variant of [
+  { name: "mobile-light", width: 375, height: 812, theme: "light" },
+  { name: "tablet-light", width: 768, height: 1024, theme: "light" },
+  { name: "desktop-dark", width: 1280, height: 900, theme: "dark" },
+] as const) test(`a design preserves its controls, approver and baseline at ${variant.name}`, async ({ page }, info) => {
   type Role = "designer" | "reviewer" | "customer-reader";
   type Version = {
     design_id: string; row_version: number; status: string; controls: Record<string, { result: string }>;
@@ -26,7 +30,8 @@ test("a design preserves three controls, its approver and the baseline during ch
     approved_cycle: 1, distribution_recorded: false, can_decide: false, approval_ready: false };
   const designPath = `/customer-requirements/${requirementId}/designs`;
   let designRequests = 0;
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.setViewportSize({ width: variant.width, height: variant.height });
+  await page.emulateMedia({ colorScheme: variant.theme });
   await page.context().addCookies([{ name: "pm_csrf", value: csrf, domain: "127.0.0.1", path: "/" }]);
   await page.route("**/api/identity/**", async route => {
     const request = route.request();
@@ -132,14 +137,18 @@ test("a design preserves three controls, its approver and the baseline during ch
   await draft.getByRole("button", { name: "Save design draft" }).click();
   await expect(panel.getByText(/Version 2 remains the last approved design/)).toBeVisible();
   await expect(panel.getByText("0 of 3 passed", { exact: true })).toBeVisible();
+  const controlResults = panel.getByRole("list", { name: "Current control results" });
+  await expect(controlResults.getByRole("listitem")).toHaveCount(3);
+  await expect(controlResults.getByText("Pending", { exact: true })).toHaveCount(3);
   await panel.getByRole("button", { name: "Design history" }).click();
   await expect(panel.getByText(/Version 2 · Approved · Synthetic design approver/)).toBeVisible();
   const a11y = await new AxeBuilder({ page }).include('[aria-labelledby="design-development-heading"]')
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(a11y.violations).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", variant.theme);
   await page.locator(".qms-app-topbar, .skip-link").evaluateAll(nodes => nodes.forEach(node => node.remove()));
-  await panel.screenshot({ path: info.outputPath("iso-design-development-mobile.png") });
+  await panel.screenshot({ path: info.outputPath(`iso-design-development-${variant.name}.png`) });
   role = "customer-reader";
   const prevRequests = designRequests;
   await page.reload();
