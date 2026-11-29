@@ -56,9 +56,9 @@ export function ActionCenterWorkspace({ role, compact = false, onNavigate }: { r
   return <section className={`action-center ${compact ? "action-center-compact" : ""}`} aria-labelledby={compact ? "overview-actions-heading" : "action-center-heading"} aria-busy={loading}>
     <div className="action-center-heading">
       <div>
-        <p className="eyebrow">Operational focus</p>
-        <h2 id={compact ? "overview-actions-heading" : "action-center-heading"}>{compact ? "What needs attention" : "Action center"}</h2>
-        <p>{compact ? "Your live priorities across the quality system." : "One prioritized queue derived from workflows, corrective actions, controls and evidence reviews."}</p>
+        {!compact && <p className="eyebrow">Operational focus</p>}
+        <h2 id={compact ? "overview-actions-heading" : "action-center-heading"}>{compact ? "My priorities" : "Action center"}</h2>
+        {!compact && <p>One prioritized queue derived from workflows, corrective actions, controls and evidence reviews.</p>}
       </div>
       <div className="action-center-tools">
         {!compact && canViewTeam && <div className="action-scope" aria-label="Action center scope">
@@ -76,7 +76,10 @@ export function ActionCenterWorkspace({ role, compact = false, onNavigate }: { r
         <a className="primary-action" href="/api/identity/auth/login"><LogIn aria-hidden="true" size={17} />Sign in again</a>
       </div>
     </div> : error && <p className="denied-state" role="alert">{error === "denied" ? "You no longer have access to this action view." : "The action center is temporarily unavailable."}</p>}
-    {loading && !data ? <div className="action-loading" role="status"><span /><span /><span />Loading priorities…</div> : data && <>
+    {loading && !data ? <div className="action-loading" role="status" aria-label="Loading priorities">
+      <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+      <span className="sr-only">Loading priorities…</span>
+    </div> : data && <>
       <div className="action-metrics" aria-label="Action summary">
         <article><ClipboardList aria-hidden="true" size={20} /><span><strong>{data.summary.total}</strong><small>Open actions</small></span></article>
         <article className={data.summary.overdue > 0 ? "metric-danger" : ""}><AlertCircle aria-hidden="true" size={20} /><span><strong>{data.summary.overdue}</strong><small>Overdue</small></span></article>
@@ -104,8 +107,10 @@ export function ActionCenterWorkspace({ role, compact = false, onNavigate }: { r
           })} type="button">Open <ArrowRight aria-hidden="true" size={16} /></button>
         </li>)}
       </ol>}
-      {compact && <button className="action-center-link" onClick={() => onNavigate("actions")} type="button">Open action center <ArrowRight aria-hidden="true" size={16} /></button>}
-      <p className="action-generated">Updated {new Date(data.generated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Counts reflect records you are authorized to view.</p>
+      <div className="action-footer">
+        <p className="action-generated">Updated {new Date(data.generated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</p>
+        {compact && <button className="action-center-link" onClick={() => onNavigate("actions")} type="button">Open action center <ArrowRight aria-hidden="true" size={16} /></button>}
+      </div>
     </>}
   </section>;
 }

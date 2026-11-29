@@ -49,7 +49,7 @@ export async function authenticateWithKeycloak(
     if (await selector.inputValue() !== value) await selector.selectOption(value);
   }
 
-  await expect(page.getByRole("heading", { name: "Work with clarity." })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Quality overview" })).toBeVisible({
     timeout: 20_000,
   });
 

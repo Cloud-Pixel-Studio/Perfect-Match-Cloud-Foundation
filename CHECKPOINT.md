@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Inicio del panel de empresa · 29 noviembre 2026
+- **Quality overview** prioriza acciones personales, vencimientos y contexto de empresa. El directorio busca por módulos y responsabilidades visibles. Al cambiar de empresa se limpia el filtro y se recalculan las opciones desde los permisos vigentes.
+- Pasaron 382 unitarias, lint, tipos, compilación y 31 recorridos en el Chromium Linux fijado por CI. Tres recorridos de portada pasaron también en macOS. Axe cubrió 375, 768 y 1280 px. Las capturas claro y oscuro se compararon sin actualizar en la pasada final. Dos recorridos con Keycloak real se omitieron por falta de credenciales sintéticas en esa ejecución.
+- Respaldo cifrado `CP-OVERVIEW-00-20261129T230713Z` descifrado y cotejado. Rama `codex/company-overview-ux` apilada sobre PR #71. CI de la rama anterior pasó Quality y CodeQL. OpenGrep se detiene al analizar un alias de tipos preexistente en formación y el control de imágenes candidatas sigue bloqueado. Validación de esta entrega en la demo pendiente.
+
 ## Piloto visual de interfaz · 29 noviembre 2026
 - **Customer requirements → Design and development** ocupa todo el ancho y prioriza el estado actual, la última versión aprobada, los tres controles de diseño y el historial. Usa los temas y tokens del producto.
 - Pasaron 382 pruebas unitarias web, 16 recorridos en Chromium con API simulada, lint, tipos y compilación. Axe sin incidencias en el panel a 375 y 768 px en tema claro y a 1280 px en oscuro. Se verificaron las capturas y la ausencia de la opción para el perfil sin permiso.

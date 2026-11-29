@@ -10,7 +10,7 @@ async function authenticate(page: Page) {
     username: "pmc-user-a",
     password: String(password),
   });
-  await expect(page.getByRole("heading", { name: "Work with clarity." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quality overview" })).toBeVisible();
 }
 
 const modules = [

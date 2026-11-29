@@ -313,7 +313,7 @@ export function IdentityShell() {
         {busy && <p className="qms-context-status" role="status">Updating your organization context…</p>}
         {!current ? <div className="qms-empty-context" id="qms-active-workspace" tabIndex={-1}><ShieldCheck aria-hidden="true" size={24} /><h1>Choose an organization</h1><p>Select an active organization to open its quality workspace. If none appears, contact its administrator.</p></div> : <fieldset className="context-workspaces qms-active-workspace" id="qms-active-workspace" disabled={busy} aria-busy={busy}>
           <legend className="sr-only">{selectedItem.label}</legend>
-          {presentedModule === "overview" && <WorkspaceOverview key={`overview-${identity.id}-${current.id}-${current.role}`} tenantName={current.name} role={current.role} sections={visibleSections} onNavigate={navigateWorkspace} />}
+          {presentedModule === "overview" && <WorkspaceOverview key={`overview-${identity.id}-${current.id}-${current.role}`} tenantName={current.name} role={current.role} sections={visibleSections} icons={workspaceIcons} onNavigate={navigateWorkspace} />}
           {presentedModule === "actions" && <ActionCenterWorkspace key={`actions-${identity.id}-${current.id}-${current.role}`} role={current.role} onNavigate={navigateWorkspace} />}
           {presentedModule === "my-profile" && <PersonalProfile name={identity.display_name} email={identity.email} company={current.name} role={current.role} />}
           {presentedModule === "company-control" && <CompanyControl name={current.name} role={current.role} onNavigate={navigateWorkspace} />}
