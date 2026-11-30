@@ -16,6 +16,7 @@ import { RisksWorkspace } from "./risks-workspace";
 import { NonconformitiesWorkspace } from "./nonconformities-workspace";
 import { CAPAWorkspace } from "./capa-workspace";
 import { WorkspaceOverview } from "./workspace-overview";
+import { MobileModuleNavigation } from "./mobile-module-navigation";
 import { ActionCenterWorkspace } from "./action-center-workspace";
 import { AuditWorkspace } from "./audit-workspace";
 import { InternalAuditsWorkspace } from "./internal-audits-workspace";
@@ -268,8 +269,8 @@ export function IdentityShell() {
   const visibleIds = new Set(visibleModuleIds);
   const presentedModule: WorkspaceId = visibleIds.has(activeModule) ? activeModule : "overview";
   const navigationSections = visibleSections;
-  const selectedItem = workspaceItems.find((item) => item.id === presentedModule) ?? workspaceItems[0];
-  const selectedSection = workspaceSections.find((section) => section.items.some((item) => item.id === presentedModule));
+  const selectedSection = navigationSections.find((section) => section.items.some((item) => item.id === presentedModule));
+  const selectedItem = selectedSection?.items.find((item) => item.id === presentedModule) ?? workspaceItems[0];
   const preferredUnitId = current ? activeTarget?.unitId ?? unitByTenant[current.id] ?? "" : "";
   const onUnitChange = (unitId: string) => {
     if (current) setUnitByTenant((previous) => ({ ...previous, [current.id]: unitId }));
@@ -279,13 +280,6 @@ export function IdentityShell() {
       <a className="skip-link" href="#qms-active-workspace">Skip to active workspace</a>
       <aside className="qms-app-sidebar" aria-label="Main navigation">
         <div className="qms-sidebar-intro"><span className="qms-sidebar-kicker">Perfect Match</span><strong>Quality workspace</strong><small>{current?.name ?? "Select an organization"}</small></div>
-        <label className="qms-mobile-navigation">Module
-          <select value={presentedModule} disabled={busy || Boolean(draftWorkspace)} onChange={(event) => navigateWorkspace(event.target.value as WorkspaceId)}>
-            {navigationSections.map((section) => <optgroup key={section.label} label={section.label}>
-              {section.items.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
-            </optgroup>)}
-          </select>
-        </label>
         <nav aria-label="QMS modules">
           {navigationSections.map((section) => <div className="qms-nav-section" key={section.label}>
             <p>{section.label}</p>
@@ -304,6 +298,12 @@ export function IdentityShell() {
       <div className="qms-app-main">
         <header className="qms-app-topbar">
           <div className="qms-topbar-location"><p>{selectedSection?.label ?? "Workspace"} / Perfect Match QMS</p><strong>{selectedItem.label}</strong></div>
+          {current && <MobileModuleNavigation key={`${current.id}-${current.role}`} current={selectedItem}
+            disabled={busy || Boolean(draftWorkspace)} sections={navigationSections} icons={workspaceIcons}
+            onNavigate={id => {
+              navigateWorkspace(id);
+              window.requestAnimationFrame(() => document.getElementById("qms-active-workspace")?.focus({ preventScroll: true }));
+            }} />}
           <div className="qms-topbar-actions">
             {tenants.length > 0 && <label className="tenant-select qms-topbar-tenant"><span>Organization</span><div><select aria-label="Current organization" disabled={busy || Boolean(draftWorkspace)} onChange={(event) => void selectTenant(event.target.value)} value={identity.current_tenant_id ?? ""}><option disabled value="">Select organization</option>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} · {tenant.role}</option>)}</select><ChevronDown aria-hidden="true" size={18} /></div></label>}
             {presentedModule !== "my-profile" && <ThemeToggle />}
@@ -311,7 +311,7 @@ export function IdentityShell() {
           </div>
         </header>
         {busy && <p className="qms-context-status" role="status">Updating your organization context…</p>}
-        {!current ? <div className="qms-empty-context" id="qms-active-workspace" tabIndex={-1}><ShieldCheck aria-hidden="true" size={24} /><h1>Choose an organization</h1><p>Select an active organization to open its quality workspace. If none appears, contact its administrator.</p></div> : <fieldset className="context-workspaces qms-active-workspace" id="qms-active-workspace" disabled={busy} aria-busy={busy}>
+        {!current ? <div className="qms-empty-context" id="qms-active-workspace" tabIndex={-1}><ShieldCheck aria-hidden="true" size={24} /><h1>Choose an organization</h1><p>Select an active organization to open its quality workspace. If none appears, contact its administrator.</p></div> : <fieldset className="context-workspaces qms-active-workspace" id="qms-active-workspace" tabIndex={-1} disabled={busy} aria-busy={busy}>
           <legend className="sr-only">{selectedItem.label}</legend>
           {presentedModule === "overview" && <WorkspaceOverview key={`overview-${identity.id}-${current.id}-${current.role}`} tenantName={current.name} role={current.role} sections={visibleSections} icons={workspaceIcons} onNavigate={navigateWorkspace} />}
           {presentedModule === "actions" && <ActionCenterWorkspace key={`actions-${identity.id}-${current.id}-${current.role}`} role={current.role} onNavigate={navigateWorkspace} />}

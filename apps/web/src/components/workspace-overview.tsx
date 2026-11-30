@@ -3,7 +3,7 @@
 import { ArrowUpRight, Building2, Search, type LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { type WorkspaceId, type WorkspaceItem, type WorkspaceTarget } from "../lib/workspace-navigation";
+import { filterWorkspaceSections, type WorkspaceId, type WorkspaceSection, type WorkspaceTarget } from "../lib/workspace-navigation";
 import { ActionCenterWorkspace } from "./action-center-workspace";
 
 const roleNames: Record<string, string> = {
@@ -13,40 +13,19 @@ const roleNames: Record<string, string> = {
   member: "Team member",
 };
 
-function directoryLabel(item: WorkspaceItem, role: string) {
-  return item.id === "permissions" && role !== "owner" ? "My QMS permissions" : item.label;
-}
-
-function directoryDescription(item: WorkspaceItem, role: string) {
-  return item.id === "permissions" && role !== "owner"
-    ? "Check your assigned responsibilities and their scope."
-    : item.description;
-}
-
 export function WorkspaceOverview({ tenantName, role, sections, icons, onNavigate }: {
   tenantName: string;
   role: string;
-  sections: { label: string; items: WorkspaceItem[] }[];
+  sections: WorkspaceSection[];
   icons: Record<WorkspaceId, LucideIcon>;
   onNavigate: (id: WorkspaceId, target?: WorkspaceTarget | null) => void;
 }) {
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const personalPermissions = role !== "owner"
-    ? sections.flatMap(section => section.items).find(item => item.id === "permissions")
-    : undefined;
-  const groups = sections.map(section => {
-    const items = section.items.filter(item => item.id !== "overview" && item.id !== "actions" && item !== personalPermissions);
-    if (personalPermissions && items.some(item => item.id === "my-profile")) items.push(personalPermissions);
-    return {
-      label: section.label,
-      items: items.filter(item => {
-        const searchText = [section.label, directoryLabel(item, role), directoryDescription(item, role)].join(" ").toLowerCase();
-        return words.every(word => searchText.includes(word));
-      }),
-    };
-  }).filter(section => section.items.length > 0);
+  const groups = filterWorkspaceSections(sections.map(section => ({
+    label: section.label,
+    items: section.items.filter(item => item.id !== "overview" && item.id !== "actions"),
+  })), query);
   const resultCount = groups.reduce((total, group) => total + group.items.length, 0);
 
   function focusDirectory() {
@@ -77,7 +56,7 @@ export function WorkspaceOverview({ tenantName, role, sections, icons, onNavigat
             value={query} onChange={event => setQuery(event.target.value)} maxLength={100} />
         </div>
       </div>
-      <p className="sr-only" role="status">{words.length > 0 && `${resultCount} ${resultCount === 1 ? "module" : "modules"} found`}</p>
+      <p className="sr-only" role="status">{query.trim() && `${resultCount} ${resultCount === 1 ? "module" : "modules"} found`}</p>
       {groups.length === 0 ? <div className="qms-module-no-results">
         <strong>No modules match your search.</strong>
         <button className="secondary-action compact-action" type="button" onClick={() => { setQuery(""); focusDirectory(); }}>Clear search</button>
@@ -85,14 +64,13 @@ export function WorkspaceOverview({ tenantName, role, sections, icons, onNavigat
         <h3>{section.label}</h3>
         <div className="qms-overview-grid">{section.items.map(item => {
           const Icon = icons[item.id];
-          const label = directoryLabel(item, role);
           return <a className="qms-overview-card" href={`#${item.hash}`} key={item.id} onClick={event => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             onNavigate(item.id);
           }}>
             <span className="qms-overview-card-icon"><Icon aria-hidden="true" size={19} /></span>
-            <span className="qms-overview-card-copy"><strong>{label}</strong><small>{directoryDescription(item, role)}</small></span>
+            <span className="qms-overview-card-copy"><strong>{item.label}</strong><small>{item.description}</small></span>
             <ArrowUpRight className="qms-overview-card-arrow" aria-hidden="true" size={17} />
           </a>;
         })}</div>

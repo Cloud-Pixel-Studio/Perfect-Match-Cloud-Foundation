@@ -43,8 +43,13 @@ describe("persona-aware workspace navigation", () => {
 
   it("shows a collaborator only assigned QMS families and self-service access", () => {
     expect(ids("member", ["documents.read", "risks.manage"])).toEqual([
-      "overview", "actions", "my-profile", "workflows", "documents", "risks", "permissions",
+      "overview", "actions", "my-profile", "permissions", "workflows", "documents", "risks",
     ]);
+    const sections = workspaceSectionsForContext("member", ["documents.read"]);
+    expect(sections.find(section => section.label === "My work")?.items).toContainEqual(
+      expect.objectContaining({ id: "permissions", label: "My QMS permissions", hash: "qms-access-heading" }),
+    );
+    expect(sections.some(section => section.label === "Administration")).toBe(false);
   });
 
   it("does not treat a tenant owner role as QMS operating authority", () => {
@@ -81,19 +86,19 @@ describe("persona-aware workspace navigation", () => {
 
   it("gives an auditor assurance navigation plus explicitly granted read areas", () => {
     expect(ids("auditor", ["documents.read", "controls.read"])).toEqual([
-      "overview", "actions", "my-profile", "workflows", "documents", "controls", "organization", "permissions", "audit",
+      "overview", "actions", "my-profile", "permissions", "workflows", "documents", "controls", "organization", "audit",
     ]);
   });
 
   it("does not expose the controls workspace for an evidence-review grant alone", () => {
     expect(ids("member", ["evidence.review"])).toEqual([
-      "overview", "actions", "my-profile", "workflows", "permissions",
+      "overview", "actions", "my-profile", "permissions", "workflows",
     ]);
   });
 
   it("separates internal-audit responsibilities from technical audit-trail roles", () => {
     expect(ids("member", ["audits.read"])).toEqual([
-      "overview", "actions", "my-profile", "workflows", "internal-audits", "permissions",
+      "overview", "actions", "my-profile", "permissions", "workflows", "internal-audits",
     ]);
     expect(ids("owner", [])).not.toContain("internal-audits");
     expect(ids("auditor", [])).not.toContain("internal-audits");
