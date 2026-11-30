@@ -45,8 +45,8 @@ function failure(cause: unknown): string {
 }
 const accessDenied = (cause: unknown) => cause instanceof Error && ["401", "403"].includes(cause.message);
 
-function NCRLinkGroup({ kind, ncr, canRead, canManage, disabled, callbacks, mutationBusyRef }: {
-  kind: Kind; ncr: NCRScope; canRead: boolean; canManage: boolean; disabled: boolean;
+function NCRLinkGroup({ kind, ncr, canManage, disabled, callbacks, mutationBusyRef }: {
+  kind: Kind; ncr: NCRScope; canManage: boolean; disabled: boolean;
   callbacks: Callbacks; mutationBusyRef: React.RefObject<boolean>;
 }) {
   const [links, setLinks] = useState<RelatedLink[]>([]);
@@ -76,7 +76,7 @@ function NCRLinkGroup({ kind, ncr, canRead, canManage, disabled, callbacks, muta
   const catalogRequest = useRef(0);
   const revisionRequest = useRef(0);
   const callbackRef = useRef(callbacks);
-  const canWrite = canRead && canManage && !terminal(ncr.state);
+  const canWrite = canManage && !terminal(ncr.state);
   const base = `/nonconformities/${ncr.id}/${kind}-links`;
 
   useEffect(() => { callbackRef.current = callbacks; }, [callbacks]);
@@ -84,17 +84,13 @@ function NCRLinkGroup({ kind, ncr, canRead, canManage, disabled, callbacks, muta
     const epoch = scopeEpoch;
     ++epoch.current;
     return () => { ++epoch.current; };
-  }, [ncr.id, ncr.unit_id, canRead, canManage]);
+  }, [ncr.id, ncr.unit_id, canManage]);
 
   useEffect(() => {
     const controller = new AbortController();
     const request = ++linkRequest.current;
     const timer = window.setTimeout(() => {
       setLoading(true); setLoadError("");
-      if (!canRead) {
-        setLinks([]); setCandidates([]); setChoice({ id: "", name: "" }); setRevisions([]); setRevisionId("");
-        setAdding(false); setRemoval(null); setLoading(false); return;
-      }
       void read<RelatedLink[]>(`${base}?limit=${pageSize}&offset=${offset}`, controller.signal).then((data) => {
         if (!controller.signal.aborted && request === linkRequest.current) setLinks(data);
       }).catch((cause) => {
@@ -107,7 +103,7 @@ function NCRLinkGroup({ kind, ncr, canRead, canManage, disabled, callbacks, muta
       }).finally(() => { if (!controller.signal.aborted && request === linkRequest.current) setLoading(false); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [base, canRead, ncr.row_version, offset, refresh]);
+  }, [base, ncr.row_version, offset, refresh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -223,7 +219,7 @@ function NCRLinkGroup({ kind, ncr, canRead, canManage, disabled, callbacks, muta
     <div className="risk-link-group-heading"><h5>{titles[kind]}</h5>{canWrite && <button className="secondary-action compact-action" type="button" disabled={disabled || loading || !!loadError} onClick={() => {
       setAdding((value) => !value); setRemoval(null); setError(""); setNotice("");
     }}><Plus size={14} aria-hidden="true" /> Add link</button>}</div>
-    {!canRead ? <p className="qms-history-caption">Read responsibility for {titles[kind].toLowerCase()} is required to view these related records.</p> : loadError ? <p className="denied-state" role="alert">{loadError}</p> : loading ? <p role="status">Loading related records…</p> : <>
+    {loadError ? <p className="denied-state" role="alert">{loadError}</p> : loading ? <p role="status">Loading related records…</p> : <>
       <ul className="risk-link-list">{active.map(linkItem)}</ul>
       {!active.length && <p className="qms-history-caption">No active links on this page.</p>}
       {!!removed.length && <details className="risk-link-history"><summary>Removed links on this page ({removed.length})</summary><ul className="risk-link-list">{removed.map(linkItem)}</ul></details>}
@@ -269,10 +265,13 @@ export function NCRLinks({ ncr, capabilities: grants, disabled = false, onVersio
   const mutationBusyRef = useRef(false);
   const canRead = grants.includes("ncr.read");
   const canManage = canRead && grants.includes("ncr.manage");
+  const visibleKinds = (["risk", "control", "evidence", "document"] as const)
+    .filter(kind => canRead && grants.includes(capabilities[kind]));
+  if (!visibleKinds.length) return null;
   return <section className="risk-links" aria-labelledby={`ncr-links-${ncr.id}`}>
     <div className="risk-link-group-heading"><h4 id={`ncr-links-${ncr.id}`}><Link2 size={17} aria-hidden="true" /> Related records</h4><button className="secondary-action compact-action" type="button" disabled={disabled} onClick={onRefresh}><RefreshCw size={14} aria-hidden="true" /> Refresh links</button></div>
     <p className="qms-history-caption">Preserve references to risks, control implementations, accepted evidence and released documents in this organization scope. Later changes to a related record do not replace the saved reference.</p>
-    {(["risk", "control", "evidence", "document"] as const).map((kind) => <NCRLinkGroup key={`${ncr.id}-${kind}`} kind={kind} ncr={ncr} canRead={canRead && grants.includes(capabilities[kind])} canManage={canManage} disabled={disabled} mutationBusyRef={mutationBusyRef} callbacks={{ onVersionChange, onBusyChange, onAccessChanged }} />)}
+    {visibleKinds.map(kind => <NCRLinkGroup key={`${ncr.id}-${kind}`} kind={kind} ncr={ncr} canManage={canManage} disabled={disabled} mutationBusyRef={mutationBusyRef} callbacks={{ onVersionChange, onBusyChange, onAccessChanged }} />)}
     {terminal(ncr.state) && <p className="qms-history-caption">Related records are read-only because this nonconformity is {ncr.state}.</p>}
   </section>;
 }

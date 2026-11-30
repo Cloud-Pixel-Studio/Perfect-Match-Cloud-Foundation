@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Registro de no conformidades · 30 noviembre 2026
+- En móvil y tablet estrecha, el registro abre el detalle del caso y recupera el foco al volver. Reabrir el mismo caso conserva la edición sin guardar. En escritorio se ven ambos paneles. Los filtros plegables muestran los criterios aplicados.
+- El caso prioriza gravedad, estado, vencimiento, responsable y contención. La investigación y la trazabilidad siguen disponibles. Los vínculos se presentan según las responsabilidades de lectura y se descartan casos y permisos incompatibles con la unidad solicitada.
+- Pasaron 382 unitarias, lint, tipos de la compilación y 26 recorridos Chromium de la ronda final en Linux. Los dos recorridos nuevos pasaron en macOS y el móvil pasó en WebKit. Axe a 375 y 1280 px y comprobación de anchura a 320 y 768 px. Las referencias visuales se compararon en Linux y macOS. Tres recorridos con Keycloak real se omitieron.
+- Respaldo cifrado `CP-NCR-UX-00-20261130T081526Z` descifrado y cotejado. Se recuperó la instancia local de pruebas de Colima usando sus discos existentes. Rama `codex/nonconformity-register-ux` sobre el PR #74. Los controles de seguridad de la base y la validación en la demo siguen pendientes.
+
 ## Control documental responsive · 30 noviembre 2026
 - El registro y el detalle se separan en móvil. En tablet y escritorio se ven juntos. El historial muestra la revisión liberada vigente, el estado del PDF y el acceso al detalle de preparación, revisión y aprobación.
 - Volver al registro conserva el borrador al reabrir el mismo documento. Cambiar de unidad limpia búsqueda y selección, y una respuesta incompatible con la unidad solicitada se descarta antes de mostrar registros o habilitar acciones.

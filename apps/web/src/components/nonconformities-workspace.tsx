@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronRight, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NCRLinks } from "./ncr-links";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
@@ -35,6 +35,7 @@ const transitions: Record<string, string[]> = {
   closed: [], cancelled: [],
 };
 const label = (value: string) => value.replaceAll("_", " ");
+const overdueLabel = (days: number) => `${days} ${days === 1 ? "day" : "days"} overdue`;
 const terminal = (value: string) => value === "closed" || value === "cancelled";
 const dateLabel = (value: string | null) => value ? new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeZone: /^\d{4}-\d{2}-\d{2}$/.test(value) ? "UTC" : undefined,
@@ -48,6 +49,8 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 function errorMessage(cause: unknown): string {
   const code = cause instanceof Error ? cause.message : "";
+  if (code === "scope") return "The nonconformity register did not match the selected unit.";
+  if (code === "saved-scope") return "The save could not be confirmed for this unit. Refresh the register before retrying.";
   if (["401", "403"].includes(code)) return "Your access changed. Refresh your permissions or sign in again.";
   if (code === "409") return "The record or its workflow changed. Refresh and review the latest version before trying again.";
   if (code === "422") return "Review the required fields and containment details before saving.";
@@ -126,6 +129,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
   const [caps, setCaps] = useState<string[]>([]);
   const [rows, setRows] = useState<Nonconformity[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [readingCase, setReadingCase] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
@@ -154,11 +158,14 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
   const mutation = useRef(0);
   const mutationBusy = useRef(false);
   const denied = useRef(onAccessDenied);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
+  const registerSelection = useRef<HTMLButtonElement>(null);
   const canRead = caps.includes("ncr.read");
   const canManage = canRead && caps.includes("ncr.manage");
   const canReview = canRead && caps.includes("ncr.review");
   const canReadProcesses = caps.includes("processes.read");
-  const selected = rows.find((row) => row.id === selectedId);
+  const selected = rows.find((row) => row.id === selectedId && row.unit_id === unitId);
+  const appliedFilterCount = [query.state, query.source_type, query.severity].filter(Boolean).length;
 
   useEffect(() => { denied.current = onAccessDenied; }, [onAccessDenied]);
   useEffect(() => {
@@ -177,7 +184,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
 
   const invalidate = useCallback(() => {
     ++epoch.current; ++mutation.current;
-    setCaps([]); setRows([]); setSelectedId(""); setCreating(false); setEditing(false);
+    setCaps([]); setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false);
     setProcesses([]); setMembers([]); setMemberNames({}); setProcessNames({});
     setError(""); setNotice(""); setLoading(true); setTransitionTarget("");
     setProcessSearch(""); setMemberSearch(""); setProcessOffset(0); setMemberOffset(0);
@@ -189,21 +196,26 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
     const timer = window.setTimeout(() => {
       if (!unitId) { setLoading(false); return; }
       setLoading(true); setError("");
-      void read<{ capabilities: string[] }>(`/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`, controller.signal).then(async (access) => {
+      void read<{ unit_id: string; capabilities: string[] }>(`/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`, controller.signal).then(async (access) => {
         if (revision !== epoch.current || controller.signal.aborted) return;
+        if (access?.unit_id !== unitId || !Array.isArray(access.capabilities)) throw new Error("scope");
         setCaps(access.capabilities);
         if (!access.capabilities.includes("ncr.read")) {
-          setRows([]); setSelectedId(""); setCreating(false); setEditing(false); return;
+          setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false); return;
         }
         const params = new URLSearchParams({ unit_id: unitId, q: query.q, limit: "50", offset: String(query.offset) });
         for (const field of ["state", "source_type", "severity"] as const) if (query[field]) params.set(field, query[field]);
         const data = await read<Nonconformity[]>(`/nonconformities?${params}`, controller.signal);
         if (revision !== epoch.current || controller.signal.aborted) return;
+        if (!Array.isArray(data) || data.some(row => row?.unit_id !== unitId)) throw new Error("scope");
         setRows(data); setSelectedId((current) => data.some((row) => row.id === current) ? current : data[0]?.id ?? "");
       }).catch((cause) => {
         if (revision !== epoch.current || controller.signal.aborted) return;
-        setRows([]); setSelectedId(""); setError(errorMessage(cause));
-        if (cause instanceof Error && ["401", "403"].includes(cause.message)) { setCaps([]); setCreating(false); setEditing(false); denied.current?.(); }
+        setRows([]); setSelectedId(""); setReadingCase(false); setError(errorMessage(cause));
+        if (cause instanceof Error && ["401", "403", "scope"].includes(cause.message)) {
+          setCaps([]); setCreating(false); setEditing(false);
+          if (cause.message !== "scope") denied.current?.();
+        }
       }).finally(() => { if (revision === epoch.current && !controller.signal.aborted) setLoading(false); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -258,9 +270,11 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
       if (!response.ok) throw new Error(String(response.status));
       const result = await response.json() as Nonconformity;
       if (revision !== epoch.current || attempt !== mutation.current) return;
+      if (result?.unit_id !== unitId) throw new Error("saved-scope");
       setCreating(false); setEditing(false); setSelectedId(result.id); setTransitionTarget("");
       setRows((current) => current.map((row) => row.id === result.id ? result : row));
       if (method === "POST" && path === "/nonconformities") {
+        setReadingCase(true);
         setSearch(result.code); setStateFilter(""); setSourceFilter(""); setSeverityFilter("");
         setQuery({ q: result.code, state: "", source_type: "", severity: "", offset: 0 });
       }
@@ -269,7 +283,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
       if (revision !== epoch.current || attempt !== mutation.current) return;
       setError(errorMessage(cause));
       if (cause instanceof Error && ["401", "403"].includes(cause.message)) {
-        setCaps([]); setRows([]); setSelectedId(""); setCreating(false); setEditing(false); denied.current?.();
+        setCaps([]); setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false); denied.current?.();
       }
     } finally {
       mutationBusy.current = false;
@@ -297,44 +311,97 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
     </div>;
   }
 
+  function openCase(id: string) {
+    if (id !== selectedId) {
+      setSelectedId(id); setEditing(false); setTransitionTarget(""); setError("");
+    }
+    setCreating(false);
+    setReadingCase(true);
+    if (window.matchMedia("(max-width: 800px)").matches) window.requestAnimationFrame(() => detailTitle.current?.focus());
+  }
+
+  function returnToRegister() {
+    setReadingCase(false);
+    window.requestAnimationFrame(() => registerSelection.current?.focus());
+  }
+
   const memberName = (id: string | null) => id ? memberNames[id] ?? "Recorded member" : "Unassigned";
   const availableTargets = selected ? (transitions[selected.state] ?? []).filter((target) => target === "open" ? canManage : canReview) : [];
   const blocked = (target: string) => !!selected && ((target === "containment" && !selected.containment_required)
     || (["investigation", "closed"].includes(target) && selected.containment_required && !selected.containment_completed));
   const effectiveTarget = availableTargets.includes(transitionTarget) && !blocked(transitionTarget) ? transitionTarget : availableTargets.find((target) => !blocked(target)) ?? "";
 
-  return <section className="ncr-panel" aria-labelledby="ncr-heading" aria-busy={loading || busy}>
-    <div className="workspace-heading"><div><p className="eyebrow">Quality response</p><h2 id="ncr-heading"><AlertTriangle size={22} aria-hidden="true" /> Nonconformities</h2><p className="workspace-subtitle">Contain issues, investigate causes and document the decision to close.</p></div><button className="secondary-action compact-action" type="button" disabled={loading || busy || !unitId} onClick={() => { setEditing(false); setCreating(false); setRefresh((value) => value + 1); }}><RefreshCw size={16} aria-hidden="true" /> Refresh nonconformities</button></div>
+  return <section className="ncr-panel ncr-workspace" data-view={readingCase && selected && !creating ? "detail" : "register"} aria-labelledby="ncr-heading" aria-busy={loading || busy}>
+    <div className="workspace-heading ncr-workspace-heading"><div><p className="eyebrow">Quality response</p><h2 id="ncr-heading"><AlertTriangle size={22} aria-hidden="true" /> Nonconformities</h2><p className="workspace-subtitle">Contain issues, investigate causes and document closure.</p></div><button className="secondary-action compact-action" title="Refresh nonconformities" type="button" disabled={loading || busy || !unitId} onClick={() => { setEditing(false); setCreating(false); setRefresh((value) => value + 1); }}><RefreshCw size={16} aria-hidden="true" /><span className="ncr-refresh-label">Refresh nonconformities</span></button></div>
     <fieldset className="ncr-toolbar" disabled={busy}>
       <label>Organization scope<select value={unitId} onChange={(event) => {
         invalidate(); setUnitId(event.target.value); onUnitChange?.(event.target.value); setSearch(""); setStateFilter(""); setSourceFilter(""); setSeverityFilter("");
         setQuery({ q: "", state: "", source_type: "", severity: "", offset: 0 });
       }}><option value="">Select a unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
-      {canRead && <form onSubmit={(event) => { event.preventDefault(); setEditing(false); setCreating(false); setQuery({ q: search.trim(), state: stateFilter, source_type: sourceFilter, severity: severityFilter, offset: 0 }); }}>
+      {canRead && <form className="ncr-register-search" onSubmit={(event) => { event.preventDefault(); setReadingCase(false); setEditing(false); setCreating(false); setQuery({ q: search.trim(), state: stateFilter, source_type: sourceFilter, severity: severityFilter, offset: 0 }); }}>
         <label>Find by code or title<input value={search} maxLength={160} onChange={(event) => setSearch(event.target.value)} /></label>
-        <label>Status<select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}><option value="">All statuses</option>{states.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label>
-        <label>Source<select value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)}><option value="">All sources</option>{sources.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label>
-        <label>Severity<select value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value)}><option value="">All severities</option>{severities.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label>
         <button className="secondary-action compact-action" type="submit" disabled={loading}>Search records</button>
+        <details className="ncr-register-filters"><summary><SlidersHorizontal size={16} aria-hidden="true" />Filters{appliedFilterCount > 0 && <span>{appliedFilterCount} applied</span>}</summary>
+          <div>
+            <label>Status<select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}><option value="">All statuses</option>{states.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label>
+            <label>Source<select value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)}><option value="">All sources</option>{sources.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label>
+            <label>Severity<select value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value)}><option value="">All severities</option>{severities.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label>
+          </div>
+        </details>
       </form>}
     </fieldset>
     {error && <p className="denied-state" role="alert">{error}</p>}{notice && <p className="workflow-message" role="status">{notice}</p>}
     {loading ? <RecordWorkspaceSkeleton label="Loading nonconformity access and records" /> : !unitId ? <p className="ncr-empty">Select an active organization unit.</p> : !canRead ? <p className="ncr-empty">No nonconformity read responsibility is assigned for this unit. Contact the organization owner.</p> : <>
-      {canManage && <div className="ncr-create-action"><button className="primary-action compact-action" type="button" disabled={busy || !canReadProcesses} onClick={() => { setCreating((value) => !value); setEditing(false); }}><Plus size={16} aria-hidden="true" /> New nonconformity</button>{!canReadProcesses && <p className="qms-history-caption">Process read responsibility is needed to register a nonconformity against an active process.</p>}</div>}
+      {canManage && <div className="ncr-create-action"><button className="primary-action compact-action" type="button" disabled={busy || !canReadProcesses} onClick={() => { setReadingCase(false); setCreating((value) => !value); setEditing(false); }}><Plus size={16} aria-hidden="true" /> New nonconformity</button>{!canReadProcesses && <p className="qms-history-caption">Process read responsibility is needed to register a nonconformity against an active process.</p>}</div>}
       {creating && canManage && <form className="ncr-editor" onSubmit={(event) => void submitRecord(event)}><h3>Register a nonconformity</h3>{referenceSearch()}<fieldset className="ncr-editor-content" disabled={busy || referenceBusy}>
         <NCRFields members={members} memberNames={memberNames} processes={processes} />
         <div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Register</button><button className="secondary-action compact-action" type="button" onClick={() => setCreating(false)}>Cancel</button></div>
       </fieldset></form>}
-      <div className="ncr-register-grid"><aside aria-label="Nonconformity register"><h3>Register <span>{rows.length}</span></h3>
-        {rows.length ? <ul className="ncr-record-list">{rows.map((row) => <li key={row.id}><button type="button" disabled={busy} aria-pressed={row.id === selectedId} onClick={() => { setSelectedId(row.id); setEditing(false); setCreating(false); setTransitionTarget(""); setError(""); }}><span className="ncr-list-heading"><strong>{row.code}</strong><span className={`ncr-severity ${row.severity}`}>{label(row.severity)}</span></span><span>{row.name}</span><small>{label(row.state)} · {label(row.source_type)}</small>{row.is_overdue && <small className="ncr-overdue">{row.days_overdue} days overdue</small>}</button></li>)}</ul> : <p className="ncr-empty">No records match this scope and search.</p>}
-        <nav className="ncr-pagination" aria-label="Nonconformity register pages"><button type="button" disabled={busy || query.offset === 0} onClick={() => { setEditing(false); setCreating(false); setQuery({ ...query, offset: Math.max(0, query.offset - 50) }); }}>Previous</button><span>Page {Math.floor(query.offset / 50) + 1}</span><button type="button" disabled={busy || rows.length < 50 || query.offset >= 1_000_000} onClick={() => { setEditing(false); setCreating(false); setQuery({ ...query, offset: query.offset + 50 }); }}>Next</button></nav>
-      </aside><div>{selected ? <article className="ncr-detail" key={selected.id}>
-        <div className="ncr-detail-heading"><div><p className="eyebrow">{selected.code} · {label(selected.source_type)}</p><h3>{selected.name}</h3></div><div className="ncr-badges"><span className="process-status">{label(selected.state)}</span><span className={`ncr-severity ${selected.severity}`}>{label(selected.severity)}</span></div></div>
-        <p className="ncr-description">{selected.description}</p>
-        {selected.is_overdue && <p className="ncr-overdue">Target date is {selected.days_overdue} days overdue.</p>}
-        <dl className="ncr-metadata"><div><dt>Process</dt><dd>{processNames[selected.process_id] ?? "Linked process"}</dd></div><div><dt>Responsible person</dt><dd>{memberName(selected.owner_user_id)}</dd></div><div><dt>Detected</dt><dd>{dateLabel(selected.detected_date)}</dd></div><div><dt>Detected by</dt><dd>{memberName(selected.detected_by_user_id)}</dd></div><div><dt>Target</dt><dd>{dateLabel(selected.target_date)}</dd></div></dl>
-        <section className="ncr-read-section"><h4>Containment</h4><p className={`ncr-containment-state ${selected.containment_required && !selected.containment_completed ? "pending" : ""}`}>{selected.containment_required ? (selected.containment_completed ? "Required containment completed" : "Required containment is pending") : (selected.containment_completed ? "Containment completed" : "Containment is not required")}</p><p>{selected.containment_action || "No containment action recorded."}</p><dl className="ncr-metadata"><div><dt>Responsible person</dt><dd>{memberName(selected.containment_owner_user_id)}</dd></div><div><dt>Completed on</dt><dd>{dateLabel(selected.containment_date)}</dd></div></dl></section>
-        <section className="ncr-read-section"><h4>Investigation and disposition</h4><dl className="ncr-narratives"><div><dt>Root cause summary</dt><dd>{selected.root_cause_summary || "Not recorded"}</dd></div><div><dt>Disposition</dt><dd>{selected.disposition ? label(selected.disposition) : "Not decided"}</dd></div><div><dt>Disposition notes</dt><dd>{selected.disposition_notes || "Not recorded"}</dd></div><div><dt>Closure notes</dt><dd>{selected.closure_notes || "Not recorded"}</dd></div>{selected.cancellation_reason && <div><dt>Cancellation reason</dt><dd>{selected.cancellation_reason}</dd></div>}</dl></section>
+      <div className="ncr-register-grid" data-empty={!selected}>
+        <aside aria-label="Nonconformity register">
+          <h3>Case register <span>{rows.length}</span></h3>
+          {rows.length ? <ul className="ncr-record-list" role="list">{rows.map(row => {
+            const active = row.id === selectedId;
+            return <li key={row.id}><button type="button" ref={active ? registerSelection : undefined} disabled={busy}
+              aria-pressed={active} onClick={() => openCase(row.id)}>
+              <span className="ncr-case-row-icon"><AlertTriangle size={17} aria-hidden="true" /></span>
+              <span className="ncr-case-row-copy"><small>{row.code}</small><strong>{row.name}</strong>
+                <span className="ncr-case-meta"><span className={`ncr-severity ${row.severity}`}>{label(row.severity)}</span>
+                  <small>{label(row.state)}</small><small>{label(row.source_type)}</small></span>
+                {row.is_overdue && <small className="ncr-overdue">{overdueLabel(row.days_overdue)}</small>}
+              </span>
+              <ChevronRight className="ncr-case-row-arrow" size={16} aria-hidden="true" />
+            </button></li>;
+          })}</ul> : <p className="ncr-empty">No records match this scope and search.</p>}
+          {(query.offset > 0 || rows.length >= 50) && <nav className="ncr-pagination" aria-label="Nonconformity register pages">
+            <button type="button" disabled={busy || query.offset === 0} onClick={() => { setReadingCase(false); setEditing(false); setCreating(false); setQuery({ ...query, offset: Math.max(0, query.offset - 50) }); }}>Previous</button>
+            <span>Page {Math.floor(query.offset / 50) + 1}</span>
+            <button type="button" disabled={busy || rows.length < 50 || query.offset >= 1_000_000} onClick={() => { setReadingCase(false); setEditing(false); setCreating(false); setQuery({ ...query, offset: query.offset + 50 }); }}>Next</button>
+          </nav>}
+        </aside>
+        {selected && <article className="ncr-detail ncr-case-detail" key={selected.id} aria-labelledby="ncr-case-title">
+          <button className="secondary-action compact-action ncr-case-back" type="button" disabled={busy} onClick={returnToRegister}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to case register
+          </button>
+          <div className="ncr-detail-heading">
+            <div><p className="eyebrow">{selected.code}</p><h3 ref={detailTitle} id="ncr-case-title" tabIndex={-1}>{selected.name}</h3>
+              <div className="ncr-case-meta"><span className="ncr-case-state">{label(selected.state)}</span><span className={`ncr-severity ${selected.severity}`}>{label(selected.severity)}</span><span>{label(selected.source_type)}</span></div>
+            </div>
+            {canManage && !terminal(selected.state) && <button className="secondary-action compact-action" type="button"
+              disabled={busy} onClick={() => setEditing(value => !value)}>{editing ? "Cancel editing" : "Edit record"}</button>}
+          </div>
+          <dl className="ncr-metadata ncr-case-priority">
+            <div><dt>Responsible person</dt><dd>{memberName(selected.owner_user_id)}</dd></div>
+            <div><dt>Target date</dt><dd>{dateLabel(selected.target_date)}{selected.is_overdue && <small className="ncr-overdue">{overdueLabel(selected.days_overdue)}</small>}</dd></div>
+            <div><dt>Containment</dt><dd className={selected.containment_required && !selected.containment_completed ? "ncr-overdue" : undefined}>
+              {selected.containment_completed ? "Completed" : selected.containment_required ? "Required · pending" : "Not required"}
+            </dd></div>
+          </dl>
+          {editing && canManage && !terminal(selected.state) && <form className="ncr-editor" onSubmit={(event) => void submitRecord(event, selected)}><h4>Edit {selected.code}</h4>{referenceSearch()}<fieldset className="ncr-editor-content" disabled={busy || referenceBusy}><NCRFields record={selected} members={members} memberNames={memberNames} processes={processes} /><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Save record</button></div></fieldset></form>}
+          <p className="ncr-description">{selected.description}</p>
+          <dl className="ncr-metadata"><div><dt>Process</dt><dd>{processNames[selected.process_id] ?? "Linked process"}</dd></div><div><dt>Detected</dt><dd>{dateLabel(selected.detected_date)}</dd></div><div><dt>Detected by</dt><dd>{memberName(selected.detected_by_user_id)}</dd></div></dl>
+          <section className="ncr-read-section"><h4>Containment</h4><p>{selected.containment_action || "No containment action recorded."}</p><dl className="ncr-metadata"><div><dt>Responsible person</dt><dd>{memberName(selected.containment_owner_user_id)}</dd></div><div><dt>Completed on</dt><dd>{dateLabel(selected.containment_date)}</dd></div></dl></section>
+          <details className="ncr-timeline"><summary>Investigation and disposition</summary><dl className="ncr-narratives"><div><dt>Root cause summary</dt><dd>{selected.root_cause_summary || "Not recorded"}</dd></div><div><dt>Disposition</dt><dd>{selected.disposition ? label(selected.disposition) : "Not decided"}</dd></div><div><dt>Disposition notes</dt><dd>{selected.disposition_notes || "Not recorded"}</dd></div><div><dt>Closure notes</dt><dd>{selected.closure_notes || "Not recorded"}</dd></div>{selected.cancellation_reason && <div><dt>Cancellation reason</dt><dd>{selected.cancellation_reason}</dd></div>}</dl></details>
         <details className="ncr-timeline"><summary>Opening, review and closure details</summary><dl className="ncr-metadata">{([
           ["Opened", selected.opened_at, selected.opened_by_user_id], ["Last reviewed", selected.reviewed_at, selected.reviewed_by_user_id],
           ["Closed", selected.closed_at, selected.closed_by_user_id], ["Cancelled", selected.cancelled_at, selected.cancelled_by_user_id],
@@ -347,8 +414,6 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
           onBusyChange={(value) => { mutationBusy.current = value; setLinksBusy(value); }}
           onAccessChanged={() => { setCreating(false); setEditing(false); setRefresh((value) => value + 1); }}
           onRefresh={() => { setEditing(false); setRefresh((value) => value + 1); }} />
-        {canManage && !terminal(selected.state) && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setEditing((value) => !value)}>{editing ? "Cancel editing" : "Edit record"}</button>}
-        {editing && canManage && !terminal(selected.state) && <form className="ncr-editor" onSubmit={(event) => void submitRecord(event, selected)}><h4>Edit {selected.code}</h4>{referenceSearch()}<fieldset className="ncr-editor-content" disabled={busy || referenceBusy}><NCRFields record={selected} members={members} memberNames={memberNames} processes={processes} /><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Save record</button></div></fieldset></form>}
         {!editing && !!availableTargets.length && !terminal(selected.state) && <form className="ncr-transition" onSubmit={(event) => {
           event.preventDefault(); if (busy || !effectiveTarget || blocked(effectiveTarget)) return;
           const data = new FormData(event.currentTarget);
@@ -361,7 +426,8 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
         </fieldset></form>}
         {!editing && !availableTargets.length && !terminal(selected.state) && <p className="qms-history-caption">A review responsibility is needed to advance this record.</p>}
         {terminal(selected.state) && <p className="qms-history-caption">This {selected.state} record is preserved for traceability.</p>}
-      </article> : <div className="ncr-empty"><strong>Select a record</strong><p>Review its detection, containment and current response.</p></div>}</div></div>
+        </article>}
+      </div>
     </>}
   </section>;
 }
