@@ -1,11 +1,12 @@
 "use client";
 
-import { BadgeCheck, ChevronDown, ClipboardCheck, RefreshCw, ShieldCheck } from "lucide-react";
+import { BadgeCheck, ChevronDown, ClipboardCheck, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ControlMethodDefinitions } from "./control-method-definitions";
 import { ControlInstanceActivities } from "./control-instance-activities";
 import { ControlInstanceEvidence } from "./control-instance-evidence";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { WorkspaceHeader } from "./workspace-register";
 import type { WorkspaceTarget } from "../lib/workspace-navigation";
 
 type Unit = { id: string; name: string; code: string; status: string };
@@ -72,6 +73,7 @@ async function mutate<T>(path: string, method: "POST" | "PATCH", body?: object):
 function message(error: unknown): string {
   if (error instanceof Error && error.message === "access") return "Your QMS permissions changed. Refresh your access or contact the organization owner.";
   if (error instanceof Error && error.message === "conflict") return "This record changed. Refresh the list and review the latest version.";
+  if (error instanceof Error && error.message === "scope") return "The control workspace could not be verified for the selected unit.";
   return "The control workspace is unavailable. Try refreshing.";
 }
 
@@ -120,6 +122,8 @@ export function ControlsWorkspace({ onAccessDenied, preferredUnitId, onUnitChang
       const effective = await json<{ unit_id: string; capabilities: string[] }>(
         `/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`,
       );
+      if (signal?.aborted) return;
+      if (effective?.unit_id !== unitId || !Array.isArray(effective.capabilities)) throw new Error("scope");
       const processRows = effective.capabilities.includes("processes.read")
         ? await json<Process[]>(`/processes?unit_id=${encodeURIComponent(unitId)}&limit=100`)
         : [];
@@ -148,10 +152,12 @@ export function ControlsWorkspace({ onAccessDenied, preferredUnitId, onUnitChang
           controlRows = [...controlRows, await json<Control>(`/controls/${requestedInstance.control_id}`)];
         }
       }
+      if (signal?.aborted) return;
       setControls(controlRows);
       setInstances(instanceRows);
     } catch (cause) {
       if (!signal?.aborted) {
+        setCapabilities([]); setProcesses([]); setControls([]); setInstances([]);
         setError(message(cause));
         if (cause instanceof Error && cause.message === "access") onAccessDenied?.();
       }
@@ -265,16 +271,16 @@ export function ControlsWorkspace({ onAccessDenied, preferredUnitId, onUnitChang
     under_review: "Under review", implemented: "Implemented", not_applicable: "Not applicable",
   };
 
-  return <section className="process-panel controls-panel" aria-labelledby="controls-heading">
-    <div className="workspace-heading">
-      <div><p className="eyebrow">QMS controls</p><h2 id="controls-heading"><ClipboardCheck aria-hidden="true" size={22} /> Controls & implementation</h2>
-        <p className="workspace-subtitle">Reusable controls are defined per process. Each implementation has its own owner, status and traceable history.</p></div>
-      <button className="secondary-action compact-action" disabled={busy || loading} onClick={() => void loadData()} type="button">
-        <RefreshCw aria-hidden="true" size={16} /> Refresh
-      </button>
-    </div>
-    <div className="process-scope-picker">
-      <label>Organization scope<select value={unitId} disabled={loading || busy} onChange={(event) => { setUnitId(event.target.value); onUnitChange?.(event.target.value); setProcessId(""); }}>
+  return <section className="process-panel controls-panel case-workspace" aria-labelledby="controls-heading">
+    <WorkspaceHeader id="controls-heading" title="Controls & implementation" icon={<ClipboardCheck size={22} aria-hidden="true" />}
+      description="Review control definitions, implementation status and evidence by process."
+      refresh={{ label: "Refresh controls", disabled: busy || loading, run: () => void loadData() }} />
+    <div className="shared-register-toolbar shared-controls-scope">
+      <label>Organization scope<select value={unitId} disabled={loading || busy} onChange={(event) => {
+        const nextUnit = event.target.value;
+        setUnitId(nextUnit); onUnitChange?.(nextUnit); setProcessId("");
+        setLoading(Boolean(nextUnit)); setCapabilities([]); setProcesses([]); setControls([]); setInstances([]); setNotice(""); setError("");
+      }}>
         <option value="">Select a scope</option>{units.filter((item) => item.status === "active").map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
       </select></label>
       <label>Process<select value={processId} disabled={!unitId || loading || busy} onChange={(event) => setProcessId(event.target.value)}>
@@ -283,7 +289,7 @@ export function ControlsWorkspace({ onAccessDenied, preferredUnitId, onUnitChang
     </div>
     <p className="qms-access-note"><ShieldCheck aria-hidden="true" size={17} /> Rights are checked for this exact scope. A tenant owner or purchased seat receives no implementation authority automatically.</p>
     {error && <p role="alert" className="denied-state">{error}</p>}
-    {notice && <p role="status" className="qms-access-notice">{notice}</p>}
+    {notice && <p role="status" className="workflow-message">{notice}</p>}
     {loading && <RecordWorkspaceSkeleton label="Loading scoped controls" />}
     {!loading && !unitId && <div className="empty-state"><BadgeCheck aria-hidden="true" size={22} /><div><strong>No active scope</strong><p>Create or activate an organization unit before managing controls.</p></div></div>}
     {!loading && unitId && !canReadControls && <div className="empty-state"><ShieldCheck aria-hidden="true" size={22} /><div><strong>Control access not assigned</strong><p>Ask the organization owner for control read access in {unit?.name ?? "this scope"}.</p></div></div>}

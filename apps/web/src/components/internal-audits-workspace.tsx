@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, ClipboardList, Plus, RefreshCw } from "lucide-react";
+import { CalendarDays, ClipboardList, Plus } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { AuditPlanDownload } from "./audit-plan-download";
 import { AuditDetailSections } from "./audit-detail-sections";
@@ -11,6 +11,7 @@ import { InternalAuditTeam } from "./internal-audit-team";
 import { InternalAuditCriteria } from "./internal-audit-criteria";
 import { InternalAuditScope } from "./internal-audit-scope";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { RegisterBack, RegisterEntry, RegisterSearch, WorkspaceHeader, useRegisterNavigation } from "./workspace-register";
 
 type Unit = { id: string; code: string; name: string; status: string };
 type Member = { id: string; display_name: string };
@@ -171,6 +172,7 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
   const access = useRef(onAccessError);
   const busyCallback = useRef(onBusyChange);
   const tabId = useId();
+  const { detailOpen, setDetailOpen, heading, registerHeading, entry, create, openDetail, returnToRegister, returnFromCreate } = useRegisterNavigation();
   useEffect(() => { access.current = onAccessError; busyCallback.current = onBusyChange; }, [onAccessError, onBusyChange]);
   const invalidate = useCallback((cause: unknown) => {
     ++requestEpoch.current; ++mutationEpoch.current; pending.current = false; busyCallback.current(false);
@@ -218,13 +220,16 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
     return () => controller.abort();
   }, [linkedProgram, unit.id, invalidate]);
   function changeKind(next: Kind) {
-    if (pending.current) return;
+    if (pending.current || next === kind) return;
     ++requestEpoch.current; setKind(next); setRecords([]); setSelected(null); setEditor(null); setCommand(null);
-    setSearch(""); setQuery({ q: "", offset: 0 }); setError(""); setNotice("");
+    setDetailOpen(false); setSearch(""); setQuery({ q: "", offset: 0 }); setError(""); setNotice("");
   }
   function select(row: PlanningRecord) {
     if (pending.current) return;
-    setSelected(row); setEditor(null); setCommand(null); setError(""); setNotice("");
+    if (selected?.id !== row.id || creating) {
+      setSelected(row); setEditor(null); setCommand(null); setError(""); setNotice("");
+    }
+    openDetail();
   }
   async function write(path: string, method: "POST" | "PATCH", body: Record<string, unknown>, recordKind: Kind, expectedId: string | null, success: string) {
     if (pending.current || unconfirmed || conflict) return;
@@ -268,29 +273,11 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
     void write(root + target.kind + (target.record ? "/" + target.record.id : ""), target.record ? "PATCH" : "POST", body, target.kind, target.record?.id ?? null, target.record ? "Saved" : "Created");
   }
   const locked = busy || unconfirmed || conflict;
+  const creating = !!editor && !editor.record;
   const ownerLabel = (id: string | null) => id ? memberNames[id] ?? "Assigned tenant member" : "Unassigned";
   const selectedOutsidePage = !!selected && !records.some((row) => row.id === selected.id);
   const title = kind === "programs" ? "Programs" : "Scheduled audits";
-  return <>
-    <div className="ia-tabs" role="tablist" aria-label="Audit planning registers" onKeyDown={(event) => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) || busy) return;
-      event.preventDefault(); const next: Kind = event.key === "Home" ? "programs" : event.key === "End" ? "audits" : kind === "programs" ? "audits" : "programs";
-      changeKind(next); document.getElementById(tabId + "-" + next)?.focus();
-    }}>
-      <button type="button" role="tab" id={tabId + "-programs"} tabIndex={kind === "programs" ? 0 : -1} aria-controls={tabId + "-panel"} aria-selected={kind === "programs"} disabled={busy} onClick={() => changeKind("programs")}>Programs</button>
-      <button type="button" role="tab" id={tabId + "-audits"} tabIndex={kind === "audits" ? 0 : -1} aria-controls={tabId + "-panel"} aria-selected={kind === "audits"} disabled={busy} onClick={() => changeKind("audits")}>Scheduled audits</button></div>
-    <div role="tabpanel" id={tabId + "-panel"} aria-labelledby={tabId + "-" + kind} tabIndex={0}>
-      <div className="ia-toolbar">
-        {kind === "programs" ? <form aria-label="Search audit programs" onSubmit={(event) => {
-          event.preventDefault(); if (pending.current) return; setSelected(null); setEditor(null); setCommand(null); setError(""); setQuery({ q: search.trim(), offset: 0 });
-        }}><label>Find a program by code or title<input maxLength={160} value={search} disabled={busy} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit" className="secondary-action compact-action" disabled={busy || loading}>Search programs</button></form>
-          : <p className="qms-history-caption">Audits are ordered by planned start date. This register shows one page in the current organization scope.</p>}
-        {canManage && <button type="button" className="primary-action compact-action" disabled={locked || loading} onClick={() => { setEditor({ kind, record: null }); setCommand(null); setError(""); setNotice(""); }}><Plus size={16} aria-hidden="true" />{kind === "programs" ? "New program" : "New audit"}</button>}</div>
-      {error && <p role="alert" className="denied-state">{error}</p>}{notice && <p role="status" className="workflow-message">{notice}</p>}
-      {unconfirmed && <p role="status" className="ia-planning-note">The command outcome is unconfirmed. Refresh the planning workspace and review the current record before another submission. The draft cannot be resubmitted.</p>}
-      {conflict && <p role="status" className="ia-planning-note">The draft is preserved. Refresh the planning workspace to read the latest version and review the program or member before submitting again.</p>}
-      {editor && canManage && <form key={editor.kind + "-" + (editor.record?.id ?? "new") + "-" + (editor.record?.row_version ?? 0)} className="ncr-editor" aria-label={(editor.record ? "Edit " : "Create ") + (editor.kind === "programs" ? "audit program" : "internal audit")} onSubmit={(event) => save(event, editor)}>
-        <h3>{editor.record ? "Edit " + editor.record.code : editor.kind === "programs" ? "Create audit program" : "Create internal audit"}</h3>
+  const planningEditor = editor && canManage && <form key={editor.kind + "-" + (editor.record?.id ?? "new") + "-" + (editor.record?.row_version ?? 0)} className="ncr-editor" aria-label={(editor.record ? "Edit " : "Create ") + (editor.kind === "programs" ? "audit program" : "internal audit")} onSubmit={(event) => save(event, editor)}>
         {editor.record && <p className="qms-history-caption">Version {editor.record.row_version} · The record code and organization scope remain fixed.</p>}
         <fieldset className="ncr-editor-content" disabled={busy}><div className="ncr-form-grid">
           {!editor.record && <label>Code<input name="code" maxLength={40} required /></label>}
@@ -309,17 +296,73 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
             <div className="ncr-wide"><ReferencePicker kind="programs" name="program_id" title="Program (optional)" unitId={unit.id} initialId={editor.record && !isProgram(editor.record) ? editor.record.program_id : null} initialLabel={editor.record && !isProgram(editor.record) && editor.record.program_id ? programNames[editor.record.program_id] : undefined} disabled={busy} onAccessError={invalidate} /></div>
             <div className="ncr-wide"><ReferencePicker kind="members" name="lead_auditor_user_id" title="Lead auditor (optional)" unitId={unit.id} initialId={editor.record && !isProgram(editor.record) ? editor.record.lead_auditor_user_id : null} initialLabel={editor.record && !isProgram(editor.record) ? ownerLabel(editor.record.lead_auditor_user_id) : undefined} disabled={busy} onAccessError={invalidate} /></div>
             <p className="qms-history-caption ncr-wide">Assigning a lead auditor does not confirm independence or grant audit permissions. This workspace records planning only.</p>
-          </>}</div><div className="ncr-form-actions"><button type="submit" className="primary-action compact-action" disabled={locked}>{busy ? "Saving…" : editor.record ? "Save planning details" : editor.kind === "programs" ? "Create program" : "Create audit"}</button><button type="button" className="secondary-action compact-action" onClick={() => setEditor(null)}>Cancel editing</button></div></fieldset></form>}
-      {loading ? <RecordWorkspaceSkeleton label={"Loading " + title.toLowerCase()} /> : <div className="ncr-register-grid">
-        <aside aria-label={title + " register"}><h3>{title}<span>{records.length} on this page</span></h3>
-          {records.length ? <ul className="ncr-record-list">{records.map((row) => <li key={row.id}><button type="button" aria-pressed={row.id === selected?.id} disabled={busy} onClick={() => select(row)}><span className="ncr-list-heading"><strong>{row.code}</strong><span className="ia-record-status">{pretty(row.state)}</span></span><span>{row.name}</span><small>{dateLabel(isProgram(row) ? row.date_start : row.planned_start)} – {dateLabel(isProgram(row) ? row.date_end : row.planned_end)}</small></button></li>)}</ul>
-            : <p className="ncr-empty">{kind === "programs" ? "No programs match this scope, search and page." : "No audits are scheduled on this page in the current scope."}</p>}
-          <nav className="ncr-pagination" aria-label="Audit register pages"><button type="button" disabled={busy || query.offset === 0} onClick={() => { setSelected(null); setEditor(null); setCommand(null); setQuery({ ...query, offset: Math.max(0, query.offset - pageSize) }); }}>Previous</button><span>Page {Math.floor(query.offset / pageSize) + 1}</span><button type="button" disabled={busy || !hasNext || query.offset + pageSize > 1_000_000} onClick={() => { setSelected(null); setEditor(null); setCommand(null); setQuery({ ...query, offset: query.offset + pageSize }); }}>Next</button></nav></aside>
-        {selected ? <article className="ncr-detail"><div className="ncr-detail-heading"><div><p className="eyebrow">{selected.code} · {isProgram(selected) ? "Audit program" : pretty(selected.audit_type) + " audit"}</p><h3>{selected.name}</h3></div><span className="process-status">{pretty(selected.state)}</span></div>
+          </>}</div><div className="ncr-form-actions"><button type="submit" className="primary-action compact-action" disabled={locked}>{busy ? "Saving…" : editor.record ? "Save planning details" : editor.kind === "programs" ? "Create program" : "Create audit"}</button><button type="button" className="secondary-action compact-action" onClick={() => { setEditor(null); if (editor.record) heading.current?.focus(); else returnFromCreate(); }}>Cancel editing</button></div></fieldset></form>;
+  return <div className="shared-record-workspace shared-audit-planning" data-view={detailOpen && (selected || creating) ? "detail" : "register"}>
+    <div className="shared-register-switcher" role="tablist" aria-label="Audit planning registers" onKeyDown={(event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) || busy) return;
+      event.preventDefault(); const next: Kind = event.key === "Home" ? "programs" : event.key === "End" ? "audits" : kind === "programs" ? "audits" : "programs";
+      changeKind(next); document.getElementById(tabId + "-" + next)?.focus();
+    }}>
+      <button type="button" role="tab" id={tabId + "-programs"} tabIndex={kind === "programs" ? 0 : -1} aria-controls={tabId + "-panel"} aria-selected={kind === "programs"} disabled={busy} onClick={() => changeKind("programs")}>Programs</button>
+      <button type="button" role="tab" id={tabId + "-audits"} tabIndex={kind === "audits" ? 0 : -1} aria-controls={tabId + "-panel"} aria-selected={kind === "audits"} disabled={busy} onClick={() => changeKind("audits")}>Scheduled audits</button></div>
+    <div role="tabpanel" id={tabId + "-panel"} aria-labelledby={tabId + "-" + kind} tabIndex={0}>
+      <div className="shared-register-toolbar shared-planning-toolbar">
+        <div className="shared-register-tools">
+          {kind === "programs" ? <RegisterSearch label="Find by code or name" name="Search audit programs" value={search} onChange={setSearch}
+            disabled={busy || loading} onSearch={() => {
+              if (pending.current) return;
+              setSelected(null); setEditor(null); setCommand(null); setError("");
+              setDetailOpen(false); setQuery({ q: search.trim(), offset: 0 });
+            }} /> : <p className="qms-history-caption">Ordered by planned start date.</p>}
+          {canManage && <button ref={create} type="button" className="primary-action compact-action" disabled={locked || loading}
+            onClick={() => {
+              if (!creating) { setEditor({ kind, record: null }); setCommand(null); setError(""); setNotice(""); }
+              openDetail();
+            }}><Plus size={16} aria-hidden="true" />{kind === "programs" ? "New program" : "New audit"}</button>}
+        </div>
+      </div>
+      {error && <p role="alert" className="denied-state">{error}</p>}{notice && <p role="status" className="workflow-message">{notice}</p>}
+      {unconfirmed && <p role="status" className="ia-planning-note">The command outcome is unconfirmed. Refresh the planning workspace and review the current record before another submission. The draft cannot be resubmitted.</p>}
+      {conflict && <p role="status" className="ia-planning-note">The draft is preserved. Refresh the planning workspace to read the latest version and review the program or member before submitting again.</p>}
+      {loading ? <RecordWorkspaceSkeleton label={"Loading " + title.toLowerCase()} /> :
+        <div className="ncr-register-grid shared-record-grid" data-empty={!selected && !creating}>
+        <aside aria-label={title + " register"} className="shared-register-list">
+          <h3 ref={registerHeading} tabIndex={-1}>{title}<span>{records.length} on this page</span></h3>
+          {records.length ? <ul role="list" className="ncr-record-list">{records.map(row => {
+            const active = row.id === selected?.id && !creating;
+            return <li key={row.id}><RegisterEntry code={row.code} title={row.name} state={pretty(row.state)}
+              detail={dateLabel(isProgram(row) ? row.date_start : row.planned_start)}
+              icon={isProgram(row) ? <ClipboardList size={17} aria-hidden="true" /> : <CalendarDays size={17} aria-hidden="true" />}
+              active={active} entryRef={active ? entry : undefined} disabled={busy} select={() => select(row)} /></li>;
+          })}</ul> : <p className="ncr-empty">{kind === "programs" ? "No programs match this scope, search and page." : "No audits are scheduled on this page in the current scope."}</p>}
+          {(query.offset > 0 || hasNext) && <nav className="ncr-pagination" aria-label="Audit register pages">
+            <button type="button" disabled={busy || query.offset === 0} onClick={() => {
+              setSelected(null); setEditor(null); setCommand(null); setDetailOpen(false);
+              setQuery({ ...query, offset: Math.max(0, query.offset - pageSize) });
+            }}>Previous</button><span>Page {Math.floor(query.offset / pageSize) + 1}</span>
+            <button type="button" disabled={busy || !hasNext || query.offset + pageSize > 1_000_000} onClick={() => {
+              setSelected(null); setEditor(null); setCommand(null); setDetailOpen(false);
+              setQuery({ ...query, offset: query.offset + pageSize });
+            }}>Next</button>
+          </nav>}
+        </aside>
+        {creating ? <article className="ncr-detail ncr-case-detail shared-register-detail" aria-labelledby={tabId + "-record-heading"}>
+          <RegisterBack label="Back to audit register" disabled={busy} onBack={returnFromCreate} />
+          <div className="ncr-detail-heading"><h3 id={tabId + "-record-heading"} ref={heading} tabIndex={-1}>{kind === "programs" ? "Create audit program" : "Create internal audit"}</h3></div>
+          {planningEditor}
+        </article> : selected && <article className="ncr-detail ncr-case-detail shared-register-detail" aria-labelledby={tabId + "-record-heading"}
+          onFocusCapture={() => { if (!detailOpen) setDetailOpen(true); }}>
+          <RegisterBack label="Back to audit register" disabled={busy} onBack={returnToRegister} />
+          <div className="ncr-detail-heading"><div><p className="eyebrow">{selected.code}</p><h3 id={tabId + "-record-heading"} ref={heading} tabIndex={-1}>{selected.name}</h3>
+            <div className="ncr-case-meta"><span className="ncr-case-state">{pretty(selected.state)}</span><span>{isProgram(selected) ? "Audit program" : pretty(selected.audit_type) + " audit"}</span></div></div>
+            {!editor && !command && canManage && editable(selected) && <button type="button" className="secondary-action compact-action" disabled={locked}
+              onClick={() => { setEditor({ kind, record: selected }); setError(""); setNotice(""); }}>Edit planning details</button>}
+          </div>
           {selectedOutsidePage && <p className="ia-selection-note">The saved record remains selected. It is outside the current register page or search.</p>}
           <p className="ia-scope-summary">{selected.objective || "No program objective recorded."}</p>
-          <dl className="ncr-metadata"><div><dt>{isProgram(selected) ? "Starts" : "Planned start"}</dt><dd>{dateLabel(isProgram(selected) ? selected.date_start : selected.planned_start)}</dd></div><div><dt>{isProgram(selected) ? "Ends" : "Planned end"}</dt><dd>{dateLabel(isProgram(selected) ? selected.date_end : selected.planned_end)}</dd></div><div><dt>{isProgram(selected) ? "Responsible person" : "Lead auditor"}</dt><dd>{ownerLabel(isProgram(selected) ? selected.owner_user_id : selected.lead_auditor_user_id)}</dd></div><div><dt>Version</dt><dd>{selected.row_version}</dd></div>
+          <dl className="ncr-metadata shared-planning-summary"><div><dt>{isProgram(selected) ? "Starts" : "Planned start"}</dt><dd>{dateLabel(isProgram(selected) ? selected.date_start : selected.planned_start)}</dd></div><div><dt>{isProgram(selected) ? "Ends" : "Planned end"}</dt><dd>{dateLabel(isProgram(selected) ? selected.date_end : selected.planned_end)}</dd></div><div><dt>{isProgram(selected) ? "Responsible person" : "Lead auditor"}</dt><dd>{ownerLabel(isProgram(selected) ? selected.owner_user_id : selected.lead_auditor_user_id)}</dd></div><div><dt>Version</dt><dd>{selected.row_version}</dd></div>
             {!isProgram(selected) && <div className="ncr-wide"><dt>Program</dt><dd>{selected.program_id ? programNames[selected.program_id] ?? "Linked program" : "Standalone audit"}</dd></div>}</dl>
+          {planningEditor}
           {!isProgram(selected) && <AuditPlanDownload key={selected.id + "-" + selected.row_version} audit={selected} unitLabel={unit.code + " · " + unit.name} disabled={locked || !!editor || !!command} onBusyChange={value => { pending.current = value; setBusy(value); busyCallback.current(value); }} onAccessChanged={status => invalidate(new ResponseError(status))} />}
           {isProgram(selected) ? <section className="ncr-read-section"><h4>Program description</h4><p>{selected.description || "No additional description recorded."}</p></section> : <>
             <AuditDetailSections key={selected.id} disabled={busy || !!editor || !!command}
@@ -334,7 +377,6 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
             /></>}
           <details className="ncr-timeline"><summary>Record history</summary><dl className="ncr-metadata"><div><dt>Created</dt><dd>{timestamp(selected.created_at)}</dd></div><div><dt>Updated</dt><dd>{timestamp(selected.updated_at)}</dd></div>{isProgram(selected) && <div><dt>Approved</dt><dd>{timestamp(selected.approved_at)}</dd></div>}<div><dt>Completed</dt><dd>{timestamp(selected.completed_at)}</dd></div><div><dt>Cancelled</dt><dd>{timestamp(selected.cancelled_at)}</dd></div></dl></details>
           {selected.cancellation_reason && <p className="ia-planning-note">Cancellation reason: {selected.cancellation_reason}</p>}
-          {!editor && !command && canManage && editable(selected) && <button type="button" className="secondary-action compact-action" disabled={locked} onClick={() => { setEditor({ kind, record: selected }); setError(""); setNotice(""); }}>Edit planning details</button>}
           {!editor && !command && <div className="ncr-form-actions">{(isProgram(selected) ? canReview ? programTransitions[selected.state] ?? [] : []
             : [...(selected.state === "draft" && canManage ? ["planned"] : []), ...(["draft", "planned"].includes(selected.state) && canReview ? ["cancelled"] : [])]).map((target) => {
             const action = target === "cancelled" ? isProgram(selected) ? "Cancel program" : "Cancel audit" : actions[target];
@@ -350,9 +392,9 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
             <fieldset disabled={busy}><label>{command.target === "cancelled" ? "Cancellation reason" : "Decision"}<textarea name="decision" maxLength={500} rows={3} required /></label><div className="ncr-form-actions"><button type="submit" className="primary-action compact-action" disabled={locked}>Confirm {command.action.toLowerCase()}</button><button type="button" className="secondary-action compact-action" onClick={() => setCommand(null)}>Keep current state</button></div></fieldset></form>}
           {terminal(selected) && <p className="qms-history-caption">This {pretty(selected.state)} record is preserved and cannot be edited.</p>}
           {!isProgram(selected) && !["draft", "planned", "cancelled"].includes(selected.state) && <p className="qms-history-caption">This audit is beyond the planning stage. Its execution commands are not available in this workspace.</p>}
-        </article> : <div className="ncr-empty"><strong>{kind === "programs" ? "Select a program" : "Select a scheduled audit"}</strong><p>{canManage ? "Create a planning record or choose an existing entry to review its dates and responsibilities." : "Choose an entry to review its planning details."}</p></div>}</div>}
+        </article>}</div>}
     </div>
-  </>;
+  </div>;
 }
 
 export function InternalAuditsWorkspace({ preferredUnitId, onUnitChange, onAccessDenied }: {
@@ -392,9 +434,9 @@ export function InternalAuditsWorkspace({ preferredUnitId, onUnitChange, onAcces
     const controller = new AbortController(); const generation = ++scopeEpoch.current;
     const timer = window.setTimeout(() => {
       setLoading(true); setCapabilities([]);
-      void read<{ capabilities: string[] }>("/qms-access/effective?unit_id=" + encodeURIComponent(unitId), controller.signal).then((data) => {
+      void read<{ unit_id: string; capabilities: string[] }>("/qms-access/effective?unit_id=" + encodeURIComponent(unitId), controller.signal).then((data) => {
         if (controller.signal.aborted || generation !== scopeEpoch.current) return;
-        if (!Array.isArray(data.capabilities) || data.capabilities.some((value) => typeof value !== "string")) throw new Error("The audit responsibilities could not be verified.");
+        if (data?.unit_id !== unitId || !Array.isArray(data.capabilities) || data.capabilities.some((value) => typeof value !== "string")) throw new Error("The audit responsibilities could not be verified for this unit.");
         setCapabilities(data.capabilities);
       }).catch((cause) => {
         if (controller.signal.aborted || generation !== scopeEpoch.current) return;
@@ -408,17 +450,22 @@ export function InternalAuditsWorkspace({ preferredUnitId, onUnitChange, onAcces
     const unit = selectedUnit.current;
     if (unit) {
       const generation = scopeEpoch.current;
-      void read<{ capabilities: string[] }>("/qms-access/effective?unit_id=" + encodeURIComponent(unit)).then((data) => {
-        if (generation === scopeEpoch.current && Array.isArray(data.capabilities)) setCapabilities(data.capabilities.filter((value) => typeof value === "string"));
+      void read<{ unit_id: string; capabilities: string[] }>("/qms-access/effective?unit_id=" + encodeURIComponent(unit)).then((data) => {
+        if (generation === scopeEpoch.current && data?.unit_id === unit && Array.isArray(data.capabilities)) setCapabilities(data.capabilities.filter((value) => typeof value === "string"));
       }).catch(() => { /* The context remains closed until an explicit refresh. */ });
     }
   }, []);
   const unit = units.find((row) => row.id === unitId);
-  return <section className="ncr-panel ia-workspace" aria-labelledby="internal-audits-heading" aria-busy={loading || busy}>
-    <div className="workspace-heading"><div><p className="eyebrow">Quality assurance</p><h2 id="internal-audits-heading"><ClipboardList aria-hidden="true" size={23} /> Internal audits</h2><p>Plan audit programs, schedule audits and record controlled planning decisions.</p></div>
-      <button type="button" className="secondary-action compact-action" aria-label="Refresh planning workspace" disabled={busy} onClick={() => { ++scopeEpoch.current; setCapabilities([]); setBlocked(false); setError(""); setLoading(true); setRefresh((value) => value + 1); }}><RefreshCw aria-hidden="true" size={16} />Refresh</button></div>
-    <p className="ia-planning-note"><CalendarDays aria-hidden="true" size={17} />Planning workspace. Review independence and preparation before execution. Evidence and findings remain unavailable; a scheduled audit is not ready for execution.</p>
-    <div className="ia-toolbar"><label>Organization scope<select value={unitId} disabled={busy || !units.length} onChange={(event) => {
+  return <section className="ncr-panel ia-workspace case-workspace" aria-labelledby="internal-audits-heading" aria-busy={loading || busy}>
+    <WorkspaceHeader id="internal-audits-heading" title="Internal audits" icon={<ClipboardList aria-hidden="true" size={22} />}
+      description="Plan audit programs, schedule audits and record planning decisions."
+      refresh={{ label: "Refresh planning workspace", disabled: busy, run: () => {
+        ++scopeEpoch.current; setCapabilities([]); setBlocked(false); setError(""); setLoading(true); setRefresh(value => value + 1);
+      } }} />
+    <p className="ia-planning-note shared-audit-notice"><CalendarDays aria-hidden="true" size={17} />
+      <span>Review preparation and independence before execution. This workspace covers planning.</span>
+    </p>
+    <div className="shared-register-toolbar shared-audit-scope"><label>Organization scope<select value={unitId} disabled={busy || !units.length} onChange={(event) => {
       if (event.target.value === unitId) return;
       ++scopeEpoch.current; selectedUnit.current = event.target.value; setUnitId(event.target.value); setCapabilities([]); setBlocked(false); setError(""); setLoading(!!event.target.value); scopeChange.current?.(event.target.value);
     }}><option value="">Select a unit</option>{units.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}</select></label></div>
