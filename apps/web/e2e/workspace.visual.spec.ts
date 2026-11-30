@@ -172,6 +172,73 @@ test("the module directory filters available work and resets on company change",
   expect(accessibility.violations).toEqual([]);
 });
 
+test("mobile modules retain a visible entry point and keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await mockOverview(page);
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: /^Module / });
+  const menu = page.getByRole("dialog", { name: "Browse modules" });
+  const search = menu.getByRole("searchbox", { name: "Search available modules" });
+  await expect(trigger).toHaveAccessibleName("Module Overview");
+  await page.getByRole("heading", { name: "Module directory" }).scrollIntoViewIfNeeded();
+  await expect(trigger).toBeInViewport();
+  await trigger.click();
+  await expect(page.locator(".qms-module-trigger")).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  await expect(menu.getByRole("link", { name: "My QMS permissions" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Employee directory" })).toHaveCount(0);
+  await expect(menu.getByRole("button", { name: "Close dialog" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(search).toBeFocused();
+  await search.fill("employees");
+  await expect(menu.getByRole("status")).toHaveText("0 modules found");
+  await expect(menu.getByText("No modules match your search.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(search).toHaveValue("");
+  await search.fill("customer communications");
+  await menu.getByRole("link", { name: "Customer requirements" }).press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/#customer-requirements-heading$/);
+  await expect(trigger).toHaveAccessibleName("Module Customer requirements");
+  await expect(page.locator("#qms-active-workspace")).toBeFocused();
+});
+
+test("mobile owner module menu is accessible and removes stale options on a company change", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await mockOverview(page, companyB);
+  await page.goto("/");
+  await expect(page.getByText("Review supplier qualification", { exact: true })).toBeVisible();
+  const trigger = page.getByRole("button", { name: /^Module / });
+  const menu = page.getByRole("dialog", { name: "Browse modules" });
+  await trigger.click();
+  await expect(menu.getByRole("region", { name: "Administration" }).getByRole("link", { name: "Company control" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Customer requirements" })).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => document.fonts.ready);
+  const accessibility = await new AxeBuilder({ page }).include(".modal-dialog-drawer")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(accessibility.violations).toEqual([]);
+  await expect(page).toHaveScreenshot("workspace-module-menu.png");
+
+  await menu.getByRole("searchbox").fill("company control");
+  await menu.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("combobox", { name: "Current organization" }).selectOption(companyA);
+  await expect(page.getByText("Assign receiving inspection owner", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await trigger.click();
+  await expect(menu.getByRole("searchbox")).toHaveValue("");
+  await expect(menu.getByRole("link", { name: "Company control" })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Customer requirements" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole("navigation", { name: "QMS modules" })).toBeVisible();
+  await expect(page.locator(".modal-dialog-drawer")).not.toHaveAttribute("open", "");
+});
+
 test("action center opens the exact authorized record", async ({ page }) => {
   test.skip(!password, "Local development credential was not provided");
   await page.setViewportSize({ width: 1280, height: 900 });

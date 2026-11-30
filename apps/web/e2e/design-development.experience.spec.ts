@@ -100,6 +100,7 @@ for (const variant of [
   await openDesigns();
   await panel.getByRole("button", { name: "New design", exact: true }).click();
   await expect(units).toBeDisabled();
+  if (variant.width <= 920) await expect(page.getByRole("button", { name: /^Module / })).toBeDisabled();
   await expect(workspace.getByRole("button", { name: "Communications", exact: true })).toBeDisabled();
   const draft = panel.getByRole("form", { name: "Design draft" });
   await draft.getByLabel("Design reference").fill("DC-41");

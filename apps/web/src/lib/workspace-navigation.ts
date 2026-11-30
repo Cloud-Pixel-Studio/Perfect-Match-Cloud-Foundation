@@ -27,6 +27,8 @@ export type WorkspaceItem = {
   hash: string;
 };
 
+export type WorkspaceSection = { label: string; items: WorkspaceItem[] };
+
 export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review" | "employee_training";
 
 export type WorkspaceTarget = {
@@ -41,7 +43,11 @@ const targetKeys = ["pm_record", "pm_subrecord", "pm_source", "pm_unit", "pm_pro
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review", "employee_training"]);
 
-export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
+const permissionsWorkspace: WorkspaceItem = {
+  id: "permissions", label: "Permissions", description: "Grant explicit QMS responsibilities.", hash: "qms-access-heading",
+};
+
+export const workspaceSections: WorkspaceSection[] = [
   {
     label: "My work",
     items: [
@@ -83,7 +89,7 @@ export const workspaceSections: { label: string; items: WorkspaceItem[] }[] = [
       { id: "training", label: "Employee training", description: "Manage courses, assign them to employees and record completions.", hash: "training-heading" },
       { id: "company-storage", label: "Storage usage", description: "See recorded document storage for this company.", hash: "company-storage-heading" },
       { id: "organization", label: "Organization", description: "Units, assignments and scope.", hash: "organization-workspace-heading" },
-      { id: "permissions", label: "Permissions", description: "Grant explicit QMS responsibilities.", hash: "qms-access-heading" },
+      permissionsWorkspace,
       { id: "audit", label: "Audit trail", description: "Review recorded changes.", hash: "audit-heading" },
     ],
   },
@@ -115,8 +121,26 @@ export function workspaceSectionsForContext(role: string, capabilities: Iterable
     return (capabilityFamilies[id] ?? []).some((prefix) => assigned.some((capability) => capability.startsWith(prefix)));
   };
   return workspaceSections
-    .map((section) => ({ ...section, items: section.items.filter((item) => visible(item.id)) }))
+    .map(section => {
+      const items = section.items.filter(item => visible(item.id) && (role === "owner" || item.id !== "permissions"));
+      if (role !== "owner" && items.some(item => item.id === "my-profile")) {
+        items.push({ ...permissionsWorkspace, label: "My QMS permissions", description: "Check your assigned responsibilities and their scope." });
+      }
+      return { label: section.label, items };
+    })
     .filter((section) => section.items.length > 0);
+}
+
+export function filterWorkspaceSections(sections: WorkspaceSection[], query: string): WorkspaceSection[] {
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return sections.filter(section => section.items.length > 0);
+  return sections.map(section => ({
+    label: section.label,
+    items: section.items.filter(item => {
+      const text = `${section.label} ${item.label} ${item.description}`.toLowerCase();
+      return words.every(word => text.includes(word));
+    }),
+  })).filter(section => section.items.length > 0);
 }
 
 export function workspaceFromHash(hash: string): WorkspaceId {

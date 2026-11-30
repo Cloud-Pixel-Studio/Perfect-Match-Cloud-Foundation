@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Navegación móvil de módulos · 30 noviembre 2026
+- El selector móvil se reemplazó por un menú de módulos con búsqueda, módulo actual y acceso fijo en la barra. Móvil, escritorio e inicio comparten las agrupaciones del contexto activo. Los permisos personales están en **My work** para quienes los consultan. El bloqueo de navegación durante la edición de borradores se conserva.
+- Pasaron 382 unitarias web, lint, tipos, build y 49 recorridos en la ronda amplia con Chromium Linux. Tras corregir la selección con Enter en WebKit, pasaron ocho recorridos focalizados en Chromium y el recorrido de teclado en WebKit. Axe pasó en el menú móvil y las capturas se compararon en Linux y macOS. Dos recorridos con Keycloak real siguen pendientes en este entorno.
+- Respaldo cifrado `CP-MOBILE-NAVIGATION-00-20261130T063259Z` descifrado y cotejado. Rama `codex/mobile-module-navigation` sobre el PR #72. En la rama base pasaron Quality y CodeQL. Foundation security y la evaluación de imágenes candidatas siguen bloqueadas. Validación en la demo pendiente.
+
 ## Inicio del panel de empresa · 29 noviembre 2026
 - **Quality overview** prioriza acciones personales, vencimientos y contexto de empresa. El directorio busca por módulos y responsabilidades visibles. Al cambiar de empresa se limpia el filtro y se recalculan las opciones desde los permisos vigentes.
 - Pasaron 382 unitarias, lint, tipos, compilación y 31 recorridos en el Chromium Linux fijado por CI. Tres recorridos de portada pasaron también en macOS. Axe cubrió 375, 768 y 1280 px. Las capturas claro y oscuro se compararon sin actualizar en la pasada final. Dos recorridos con Keycloak real se omitieron por falta de credenciales sintéticas en esa ejecución.

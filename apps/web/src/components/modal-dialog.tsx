@@ -7,11 +7,13 @@ type Props = {
   open: boolean;
   title: string;
   description?: string;
+  variant?: "drawer";
   onClose: () => void;
+  onDismissed?: () => void;
   children: ReactNode;
 };
 
-export function ModalDialog({ open, title, description, onClose, children }: Props) {
+export function ModalDialog({ open, title, description, variant, onClose, onDismissed, children }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -30,7 +32,8 @@ export function ModalDialog({ open, title, description, onClose, children }: Pro
     <dialog
       aria-describedby={description ? descriptionId : undefined}
       aria-labelledby={titleId}
-      className="modal-dialog"
+      className={variant === "drawer" ? "modal-dialog modal-dialog-drawer" : "modal-dialog"}
+      onClose={onDismissed}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -43,7 +46,7 @@ export function ModalDialog({ open, title, description, onClose, children }: Pro
       <div className="modal-dialog-surface">
         <header>
           <div>
-            <p className="eyebrow">Controlled change</p>
+            {variant !== "drawer" && <p className="eyebrow">Controlled change</p>}
             <h2 id={titleId}>{title}</h2>
             {description && <p id={descriptionId}>{description}</p>}
           </div>
