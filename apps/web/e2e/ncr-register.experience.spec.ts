@@ -105,7 +105,7 @@ test("mobile nonconformity register shows urgency, preserves the edit, and switc
   await expect(links.getByRole("heading", { name: "Controlled document revisions", exact: true })).toBeVisible();
   await expect(links.getByText("No active links on this page.")).toBeVisible();
   await expect(links.getByRole("heading", { name: "Risks and opportunities" })).toHaveCount(0);
-  const a11y = await new AxeBuilder({ page }).include(".ncr-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  const a11y = await new AxeBuilder({ page }).include(".case-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(a11y.violations).toEqual([]);
   await page.evaluate(() => window.scrollTo(0, 0));
   if (browserName === "chromium") await expect(page).toHaveScreenshot("ncr-detail-mobile.png", { fullPage: true });
@@ -140,7 +140,7 @@ test("wide nonconformity register keeps both panes and rejects mismatched scopes
   await expect(panel.getByRole("heading", { name: "Incoming inspection discrepancy" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Back to case register" })).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  const a11y = await new AxeBuilder({ page }).include(".ncr-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  const a11y = await new AxeBuilder({ page }).include(".case-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(a11y.violations).toEqual([]);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ fullPage: true, path: info.outputPath("ncr-wide-dark.png") });

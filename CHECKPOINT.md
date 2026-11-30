@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Registro de acciones correctivas · 30 noviembre 2026
+- El registro y el detalle se alternan en móvil y tablet estrecha. El caso destaca etapa, plazo, origen y método, con accesos al plan, la eficacia y la trazabilidad. La revisión exige elegir un resultado y conserva la decisión y las notas de la misma acción mientras se vuelve al registro.
+- Un enlace directo abre y enfoca la tarea exacta, aunque quede fuera de la página del plan. Cambiar de unidad descarta el destino anterior. Las respuestas cuyo identificador no coincide con la unidad o la acción solicitada se descartan.
+- Pasaron 382 unitarias, lint, tipos de la compilación y 20 recorridos Chromium en Linux. Pasaron también cinco recorridos en macOS y el enlace móvil en WebKit. Axe a 375 y 1280 px, anchura a 320 y 768 px y comparación de capturas en Linux y macOS. Se omitieron dos recorridos con Keycloak real.
+- Respaldo cifrado `CP-CAPA-UX-00-20261130T130542Z` descifrado y cotejado. Rama `codex/corrective-action-register-ux` sobre el PR #75. Los controles de seguridad de la rama base y la validación en la demo siguen pendientes.
+
 ## Registro de no conformidades · 30 noviembre 2026
 - En móvil y tablet estrecha, el registro abre el detalle del caso y recupera el foco al volver. Reabrir el mismo caso conserva la edición sin guardar. En escritorio se ven ambos paneles. Los filtros plegables muestran los criterios aplicados.
 - El caso prioriza gravedad, estado, vencimiento, responsable y contención. La investigación y la trazabilidad siguen disponibles. Los vínculos se presentan según las responsabilidades de lectura y se descartan casos y permisos incompatibles con la unidad solicitada.
