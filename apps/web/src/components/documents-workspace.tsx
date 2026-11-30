@@ -1,6 +1,6 @@
 "use client";
 
-import { FileCheck2, FilePlus2, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileCheck2, FilePlus2, FileText, RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
@@ -17,6 +17,7 @@ function csrf(): string {
   const cookie = document.cookie.split("; ").find((item) => item.startsWith("pm_csrf="));
   return cookie ? decodeURIComponent(cookie.slice("pm_csrf=".length)) : "";
 }
+const displayLabel = (value: string) => value.replaceAll("_", " ").replace(/^./, first => first.toUpperCase());
 
 export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, onUnitChange }: { userId: string; onAccessDenied?: () => void; preferredUnitId?: string; onUnitChange?: (unitId: string) => void }) {
   const [initialPreferredUnitId] = useState(preferredUnitId ?? "");
@@ -33,6 +34,7 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
   const [memberHasNext, setMemberHasNext] = useState(false);
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [readingDocument, setReadingDocument] = useState(false);
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [selectedRevision, setSelectedRevision] = useState("");
   const [search, setSearch] = useState("");
@@ -52,12 +54,15 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
   const scopeRequest = useRef<AbortController | null>(null);
   const mutationEpoch = useRef(0);
   const preferredSelection = useRef<{ documentId: string; revisionId?: string } | null>(null);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
+  const registerSelection = useRef<HTMLButtonElement>(null);
   const accessDeniedRef = useRef(onAccessDenied);
   const [unitsLoading, setUnitsLoading] = useState(true);
   const [message, setMessage] = useState("Loading document access…");
   const [error, setError] = useState("");
 
-  const selected = verifiedUnitId === unitId ? rows.find((row) => row.id === selectedId && row.unit_id === unitId) ?? null : null;
+  const visibleRows = verifiedUnitId === unitId ? rows : [];
+  const selected = visibleRows.find((row) => row.id === selectedId) ?? null;
   const revision = revisions.find((row) => row.id === selectedRevision && row.document_id === selected?.id) ?? null;
   const verifiedCaps = verifiedUnitId === unitId ? caps : [];
   const canAuthor = verifiedCaps.includes("documents.author");
@@ -84,6 +89,7 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
   const invalidateAccess = useCallback((message: string) => {
     ++scopeEpoch.current; ++mutationEpoch.current;
     scopeRequest.current?.abort(); preferredSelection.current = null;
+    setReadingDocument(false);
     setVerifiedUnitId(""); setCaps([]); setRows([]); setRevisions([]); setSelectedId(""); setSelectedRevision(""); setProcesses([]); setMembers([]); setReferencesReady(false); setReferenceError(""); setProcessHasNext(false); setMemberHasNext(false); setHasNext(false); setCreateDocument(false); setCreateRevision(false); setConfirmObsolete(false); setScopeLoading(false); setBusy(false); setMessage(""); setError(message);
     accessDeniedRef.current?.();
   }, []);
@@ -113,13 +119,13 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
       if (!response.ok) throw new Error("Document register could not be loaded. Refresh your access.");
       const docs = await response.json() as DocumentRow[];
       if (!current()) return false;
+      if (!Array.isArray(docs) || docs.some(row => !row || row.unit_id !== unit)) throw new Error("The document register did not match the selected unit.");
       setVerifiedUnitId(unit); setCaps(access.capabilities); setReferenceGeneration(epoch);
       const page = docs.slice(0, 50);
       const target = page.find((row) => row.id === selection?.documentId);
       preferredSelection.current = target && selection ? selection : null;
       setRows(page); setSelectedId(target?.id ?? page[0]?.id ?? "");
       setHasNext(docs.length > 50); setOffset(pageOffset); setAppliedSearch(filter);
-      setMessage(docs.length ? "" : "No controlled documents in this unit yet.");
       return true;
     } catch (cause) {
       if (current()) setError(cause instanceof Error ? cause.message : "Document service unavailable.");
@@ -282,6 +288,22 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
     setCreateDocument(false); setProcessSearch(""); setMemberSearch(""); setProcessOffset(0); setMemberOffset(0);
   }
 
+  function openDocument(id: string) {
+    if (id !== selectedId) {
+      preferredSelection.current = null;
+      setRevisions([]); setSelectedRevision(""); setSelectedId(id); setCreateRevision(false); setConfirmObsolete(false);
+    }
+    setReadingDocument(true);
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      window.requestAnimationFrame(() => detailTitle.current?.focus());
+    }
+  }
+
+  function returnToRegister() {
+    setReadingDocument(false);
+    window.requestAnimationFrame(() => registerSelection.current?.focus());
+  }
+
   const formatSize = (size: number | null) => size == null ? "Not uploaded" : `${(size / (1024 * 1024)).toFixed(2)} MiB`;
   const formatDate = (value: string | null, includeTime = false) => {
     if (!value) return "Not recorded";
@@ -292,13 +314,13 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
     return new Intl.DateTimeFormat(undefined, options).format(new Date(value));
   };
   return <section className="documents-workspace" aria-labelledby="documents-heading" aria-busy={scopeLoading}>
-    <div className="workspace-heading"><div><p className="eyebrow">Controlled information</p><h2 id="documents-heading"><FileCheck2 aria-hidden="true" size={22} /> Document control</h2><p className="workspace-subtitle">Controlled revisions, independent review, approval and release.</p></div>
-      <button className="secondary-action compact-action" type="button" disabled={busy || scopeLoading} onClick={() => void loadScope(unitId, undefined, offset, appliedSearch)}><RefreshCw size={16} aria-hidden="true" /> Refresh</button></div>
-    <p className="qms-access-note"><ShieldCheck size={17} aria-hidden="true" /> Files are scanned before private storage. Access and workflow transitions are validated by the server.</p>
-    {error && <p role="alert" className="denied-state">{error}</p>}{message && <p role={error ? "status" : "status"} className="workflow-message">{message}</p>}
+    <div className="workspace-heading document-workspace-heading"><div><p className="eyebrow">Controlled information</p><h2 id="documents-heading"><FileCheck2 aria-hidden="true" size={22} /> Document control</h2><p className="workspace-subtitle">Revisions, independent review, approval and release.</p></div>
+      <button className="secondary-action compact-action" title="Refresh" type="button" disabled={busy || scopeLoading} onClick={() => void loadScope(unitId, undefined, offset, appliedSearch)}><RefreshCw size={16} aria-hidden="true" /><span className="document-refresh-label">Refresh</span></button></div>
+    <p className="qms-access-note"><ShieldCheck size={17} aria-hidden="true" /> PDFs are scanned before private storage.</p>
+    {error && <p role="alert" className="denied-state">{error}</p>}{message && <p role="status" className="workflow-message">{message}</p>}
     {unitsLoading || (scopeLoading && Boolean(unitId) && rows.length === 0 && !error) ? <RecordWorkspaceSkeleton label="Loading document control" /> : <>
-    <div className="documents-toolbar"><label htmlFor="documents-unit">Organizational unit<select id="documents-unit" value={unitId} disabled={busy} onChange={(event) => { setOffset(0); setProcessOffset(0); setMemberOffset(0); setProcessSearch(""); setMemberSearch(""); setCreateDocument(false); setCreateRevision(false); setConfirmObsolete(false); setUnitId(event.target.value); onUnitChange?.(event.target.value); }}><option value="">Select a unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name} · {unit.code}</option>)}</select></label>
-      <form className="document-search" onSubmit={(event) => { event.preventDefault(); void loadScope(unitId, undefined, 0, search.trim()); }}><label htmlFor="document-search">Find by code or title<input id="document-search" maxLength={160} value={search} onChange={(event) => setSearch(event.target.value)} /></label><button className="secondary-action compact-action" type="submit" disabled={busy || scopeLoading}>Search</button></form>
+    <div className="documents-toolbar"><label htmlFor="documents-unit">Organizational unit<select id="documents-unit" value={unitId} disabled={busy} onChange={(event) => { setReadingDocument(false); setSearch(""); setAppliedSearch(""); setOffset(0); setProcessOffset(0); setMemberOffset(0); setProcessSearch(""); setMemberSearch(""); setCreateDocument(false); setCreateRevision(false); setConfirmObsolete(false); setUnitId(event.target.value); onUnitChange?.(event.target.value); }}><option value="">Select a unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name} · {unit.code}</option>)}</select></label>
+      <form className="document-search" onSubmit={(event) => { event.preventDefault(); setReadingDocument(false); void loadScope(unitId, undefined, 0, search.trim()); }}><label htmlFor="document-search">Find by code or title<input id="document-search" maxLength={160} value={search} onChange={(event) => setSearch(event.target.value)} /></label><button className="secondary-action compact-action" type="submit" disabled={busy || scopeLoading}>Search</button></form>
       {canAuthor && <button className="primary-action compact-action" type="button" disabled={busy || scopeLoading || !canCreateDocument} onClick={() => setCreateDocument((value) => !value)}><FilePlus2 size={16} aria-hidden="true" /> New document</button>}</div>
     {canAuthor && !canReadProcesses && <p className="qms-history-caption">Document creation also requires process read access so each controlled document can be linked to an authorized active process.</p>}
     {canAuthor && canReadProcesses && !referencesReady && !referenceError && <p className="qms-history-caption" role="status">Loading authorized processes and owners…</p>}
@@ -315,10 +337,61 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
       <label>Document owner (optional)<select name="owner_user_id" disabled={!referencesReady}><option value="">No owner assigned</option>{members.map((member) => <option key={member.id} value={member.id}>{member.display_name} · {member.role}</option>)}</select></label>
       <div className="document-form-actions"><button className="primary-action compact-action" type="submit" disabled={!referencesReady || processes.length === 0}>Create document</button><button className="secondary-action compact-action" type="button" onClick={closeDocumentForm}>Cancel</button></div>
     </fieldset></form>}
-    <div className="documents-grid"><aside className="document-list"><h3>Register <span>{rows.length}</span></h3>{rows.length ? <ul>{rows.map((row) => <li key={row.id}><button type="button" disabled={busy || scopeLoading} className={row.id === selectedId ? "selected" : ""} onClick={() => { if (row.id === selectedId) return; preferredSelection.current = null; setRevisions([]); setSelectedRevision(""); setSelectedId(row.id); setCreateRevision(false); setConfirmObsolete(false); }}><strong>{row.code}</strong><span>{row.title}</span><small>{row.status} · {row.document_type}</small></button></li>)}</ul> : <p className="workspace-subtitle">No documents to display.</p>}</aside>
-      <div className="document-detail">{selected ? <><div className="detail-heading"><div><p className="eyebrow">{selected.code}</p><h3>{selected.title}</h3><p>{processName.get(selected.process_id) ?? "Linked process"} · {selected.status}</p></div><div className="document-heading-actions">{canAuthor && selected.status !== "obsolete" && <button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setCreateRevision((value) => !value)}>New revision</button>}{canObsolete && selected.status !== "obsolete" && (confirmObsolete ? <><button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => { void jsonMutation(`/documents/${selected.id}/obsolete`, { expected_version: selected.row_version }); setConfirmObsolete(false); }}>Confirm obsolete</button><button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setConfirmObsolete(false)}>Cancel</button></> : <button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setConfirmObsolete(true)}>Obsolete</button>)}</div></div>
+    <div className="documents-grid" data-view={readingDocument && selected ? "detail" : "register"} data-empty={!selected}>
+      <aside className="document-list" aria-labelledby="document-register-heading">
+        <h3 id="document-register-heading">Document register <span>{visibleRows.length}</span></h3>
+        {visibleRows.length ? <ul role="list">{visibleRows.map(row => {
+          const active = row.id === selectedId;
+          return <li key={row.id}><button type="button" ref={active ? registerSelection : undefined}
+            disabled={busy || scopeLoading} className={active ? "selected" : ""} aria-pressed={active}
+            onClick={() => openDocument(row.id)}>
+            <span className="document-record-icon"><FileText size={18} aria-hidden="true" /></span>
+            <span className="document-record-copy">
+              <small>{row.code}</small><strong>{row.title}</strong>
+              <span className="document-record-meta"><span className="document-status" data-state={row.status}>{displayLabel(row.status)}</span><small>{displayLabel(row.document_type)}</small></span>
+            </span>
+            <ChevronRight className="document-record-arrow" size={16} aria-hidden="true" />
+          </button></li>;
+        })}</ul> : verifiedUnitId && verifiedUnitId === unitId && appliedSearch
+          ? <div className="document-register-empty"><p>No documents match this search.</p><button className="secondary-action compact-action" type="button"
+            onClick={() => { setSearch(""); void loadScope(unitId); }}>Clear search</button></div>
+          : <p className="document-register-empty">{verifiedUnitId && verifiedUnitId === unitId ? "No controlled documents in this unit yet." : "No documents to display."}</p>}
+        {visibleRows.length > 0 && <nav className="document-pagination" aria-label="Document register pages">
+          <span>Showing {offset + 1}–{offset + visibleRows.length}</span>
+          {(offset > 0 || hasNext) && <>
+            <button type="button" className="secondary-action compact-action" disabled={busy || scopeLoading || offset === 0}
+              onClick={() => { setReadingDocument(false); void loadScope(unitId, undefined, Math.max(0, offset - 50), appliedSearch); }}>Previous</button>
+            <button type="button" className="secondary-action compact-action" disabled={busy || scopeLoading || !hasNext}
+              onClick={() => { setReadingDocument(false); void loadScope(unitId, undefined, offset + 50, appliedSearch); }}>Next</button>
+          </>}
+        </nav>}
+      </aside>
+      {selected && <section className="document-detail" aria-labelledby="document-detail-title">
+        <button type="button" className="secondary-action compact-action document-back" disabled={busy} onClick={returnToRegister}>
+          <ArrowLeft size={16} aria-hidden="true" /> Back to register
+        </button>
+        <div className="detail-heading">
+          <div>
+            <p className="eyebrow">{selected.code}</p>
+            <h3 id="document-detail-title" tabIndex={-1} ref={detailTitle}>{selected.title}</h3>
+            <div className="document-record-meta"><span className="document-status" data-state={selected.status}>{displayLabel(selected.status)}</span>
+              <span>{displayLabel(selected.document_type)}</span><span>{processName.get(selected.process_id) ?? "Linked process"}</span></div>
+          </div>
+          <div className="document-heading-actions">{canAuthor && selected.status !== "obsolete" && <button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setCreateRevision((value) => !value)}>New revision</button>}{canObsolete && selected.status !== "obsolete" && (confirmObsolete ? <><button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => { void jsonMutation(`/documents/${selected.id}/obsolete`, { expected_version: selected.row_version }); setConfirmObsolete(false); }}>Confirm obsolete</button><button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setConfirmObsolete(false)}>Cancel</button></> : <button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setConfirmObsolete(true)}>Obsolete</button>)}</div>
+        </div>
         {createRevision && canAuthor && <form className="document-form" onSubmit={(event) => void addRevision(event)}><h4>Prepare a revision</h4><fieldset disabled={busy}><label>Revision code<input name="revision" required maxLength={40} /></label><label>Revision date<input name="revision_date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label><label className="document-wide">Change summary<textarea name="change_summary" maxLength={4000} rows={3} /></label><div className="document-form-actions"><button className="primary-action compact-action" type="submit">Create revision</button><button className="secondary-action compact-action" type="button" onClick={() => setCreateRevision(false)}>Cancel</button></div></fieldset></form>}
-        <h4 className="revision-heading">Revision history</h4>{revisions.length ? <div className="revision-table-scroll"><table className="qms-access-table"><thead><tr><th>Revision</th><th>Status</th><th>File</th><th>Prepared</th></tr></thead><tbody>{revisions.map((item) => <tr key={item.id}><td><button type="button" className="revision-select" onClick={() => setSelectedRevision(item.id)} aria-pressed={item.id === selectedRevision}>{item.revision}</button></td><td>{item.status}</td><td>{item.file_state} · {formatSize(item.file_size)}</td><td><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString()}</time></td></tr>)}</tbody></table></div> : <p className="workspace-subtitle">No revisions yet.</p>}
+        <h4 className="revision-heading" id="document-revision-history">Revision history</h4>
+        {revisions.length ? <ul className="document-revisions" role="list" aria-labelledby="document-revision-history">
+          {revisions.map(item => <li key={item.id}><button type="button" className="revision-select" disabled={busy}
+            onClick={() => setSelectedRevision(item.id)} aria-pressed={item.id === selectedRevision}>
+            <span className="document-revision-label"><strong>{item.revision}</strong><span className="document-status" data-state={item.status}>{displayLabel(item.status)}</span></span>
+            <span className="document-revision-meta">
+              <span>{item.file_state === "clean" ? "PDF accepted" : `PDF ${item.file_state === "missing" ? "not uploaded" : item.file_state.replaceAll("_", " ")}`}{item.file_size != null && ` · ${formatSize(item.file_size)}`}</span>
+              <span>Prepared <time dateTime={item.created_at}>{formatDate(item.created_at)}</time></span>
+              {item.id === selected.current_revision_id && selected.status !== "obsolete" && <strong>Current release</strong>}
+            </span>
+          </button></li>)}
+        </ul> : <p className="workspace-subtitle">No revisions yet.</p>}
         {revision && <div className="revision-actions"><div><strong>Revision {revision.revision}</strong><p>{revision.change_summary || "No change summary provided."}</p>{revision.file_sha256 && <small>SHA-256 · {revision.file_sha256}</small>}</div>
           <dl className="revision-decisions"><div><dt>Revision date</dt><dd>{formatDate(revision.revision_date)}</dd></div><div><dt>Prepared by</dt><dd>{revision.prepared_by_display_name ?? `User ${revision.prepared_by_user_id.slice(0, 8)}`} · {formatDate(revision.created_at, true)}</dd></div><div><dt>Reviewed by</dt><dd>{revision.reviewed_by_display_name ?? (revision.reviewed_by_user_id ? `User ${revision.reviewed_by_user_id.slice(0, 8)}` : "Not reviewed")}{revision.review_date && ` · ${formatDate(revision.review_date)}`}</dd></div><div><dt>Approved by</dt><dd>{revision.approved_by_display_name ?? (revision.approved_by_user_id ? `User ${revision.approved_by_user_id.slice(0, 8)}` : "Not approved")}{revision.approved_by_user_id && revision.review_date && ` · ${formatDate(revision.review_date)}`}</dd></div><div><dt>Effective date</dt><dd>{formatDate(revision.effective_date)}</dd></div></dl>
           {canAuthor && revision.status === "draft" && revision.file_state === "missing" && <label className="upload-control"><Upload size={16} aria-hidden="true" /> Attach PDF<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(event) => { void uploadFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>}
@@ -328,9 +401,8 @@ export function DocumentsWorkspace({ userId, onAccessDenied, preferredUnitId, on
           {canRelease && revision.status === "approved" && <button type="button" className="primary-action compact-action" disabled={busy || revision.file_state !== "clean"} onClick={() => void command("release")}>Release</button>}
           {revision.file_state === "clean" && caps.includes("documents.read") && <a className="secondary-action compact-action" href={`${api}/documents/${selected.id}/revisions/${revision.id}/file`}>Download PDF</a>}
         </div>}
-      </> : <div className="empty-state"><FileCheck2 size={22} aria-hidden="true" /><div><strong>Select a document</strong><p>Choose a record to inspect its revisions and controlled status.</p></div></div>}</div>
+      </section>}
     </div>
-    <nav className="document-pagination" aria-label="Document register pages"><button type="button" className="secondary-action compact-action" disabled={busy || scopeLoading || offset === 0} onClick={() => void loadScope(unitId, undefined, Math.max(0, offset - 50), appliedSearch)}>Previous</button><span>Showing {rows.length ? offset + 1 : 0}–{offset + rows.length}</span><button type="button" className="secondary-action compact-action" disabled={busy || scopeLoading || !hasNext} onClick={() => void loadScope(unitId, undefined, offset + 50, appliedSearch)}>Next</button></nav>
     </>}
   </section>;
 }
