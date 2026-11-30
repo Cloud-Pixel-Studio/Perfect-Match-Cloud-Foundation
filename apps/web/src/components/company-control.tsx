@@ -3,6 +3,7 @@
 import { ArrowUpRight, Building2, CalendarCheck, GraduationCap, HardDrive, KeyRound, ScrollText, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 import { ThemeToggle } from "./theme-toggle";
+import { WorkspaceHeader } from "./workspace-register";
 
 const companyAreas = [
   { id: "organization", icon: Building2, name: "Organization structure", description: "Manage sites, departments and unit assignments." },
@@ -18,15 +19,9 @@ export function CompanyControl({ name, role, onNavigate }: {
   name: string; role: string; onNavigate: (id: WorkspaceId) => void;
 }) {
   return <section className="cc-workspace" aria-labelledby="company-control-heading">
-    <header className="cc-workspace-header">
-      <span className="cc-icon"><Building2 aria-hidden="true" size={23} /></span>
-      <div>
-        <p className="cc-overline">{name}</p>
-        <h2 id="company-control-heading">Company control</h2>
-        <p>Manage your company’s structure, access and quality implementation.</p>
-      </div>
-      <span className="cc-chip"><ShieldCheck aria-hidden="true" size={15} /> {role === "owner" ? "Company owner" : "Company administrator"}</span>
-    </header>
+    <WorkspaceHeader id="company-control-heading" title="Company control" icon={<Building2 size={22} aria-hidden="true" />}
+      context={name} description="Manage company structure, access and quality implementation."
+      action={<span className="cc-chip"><ShieldCheck aria-hidden="true" size={15} /> {role === "owner" ? "Company owner" : "Company administrator"}</span>} />
     <div className="cc-link-grid">
       {companyAreas.map(({ id, icon: Icon, name: label, description }) =>
         <button key={id} type="button" className="cc-workspace-link" onClick={() => onNavigate(id)}>

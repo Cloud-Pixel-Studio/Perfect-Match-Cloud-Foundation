@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Patrón visual compartido · 30 noviembre 2026
+- Procesos y Auditorías internas comparten encabezado, búsqueda, filas y navegación entre listado y ficha. La ficha prioriza los datos de cada módulo. Móvil conserva el borrador y devuelve el foco al volver al mismo registro.
+- Controles y evidencias, Formación y Control de empresa adoptan el encabezado compartido. Formación distingue sus vistas de la acción de crear un curso. Procesos, Auditorías y Controles descartan respuestas incompatibles con la unidad activa.
+- Pasaron 382 unitarias, lint, tipos y compilación. La regresión Chromium Linux dio 51 recorridos aprobados y 3 omitidos con Keycloak real. Tras el ajuste de foco pasaron los ocho recorridos nuevos en Chromium Linux y macOS, las capturas y dos recorridos móviles en WebKit Linux. El ejecutor WebKit nativo de macOS 14 fue incompatible. Se restauró la VM local sobre su disco existente.
+- Respaldo cifrado `CP-WORKSPACE-PATTERNS-00-20261130T153844Z` descifrado y cotejado. Rama `codex/shared-workspace-patterns` sobre el PR #77. La extensión a los demás módulos y la validación en la demo quedan pendientes.
+
 ## Registro de riesgos y oportunidades · 30 noviembre 2026
 - El registro y el detalle se alternan en móvil y tablet estrecha. En escritorio se ven juntos. La ficha prioriza la puntuación inicial y residual, el responsable, la fecha objetivo, la respuesta y la próxima revisión.
 - El cambio de unidad descarta la selección y el borrador anteriores. La interfaz descarta respuestas que pertenecen a otra unidad y muestra solo las acciones y vínculos habilitados por las responsabilidades vigentes.

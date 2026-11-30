@@ -3,6 +3,7 @@
 import { GraduationCap, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { WorkspaceHeader } from "./workspace-register";
 
 import { Pagination, scoped, size, usePage, type Course, type Scoped } from "./training-workspace-data";
 import { TrainingSessions } from "./training-sessions";
@@ -163,27 +164,20 @@ export function TrainingWorkspace({ tenantId, company, initialEmployeeId }: {
   }
 
   return <section className="cc-workspace" aria-labelledby="training-heading">
-    <header className="cc-workspace-header">
-      <span className="cc-icon"><GraduationCap size={24} aria-hidden="true" /></span>
-      <div><p className="cc-overline">{company}</p><h2 id="training-heading">Employee training</h2>
-        <p>Assign courses and record employee completions.</p></div>
-      {view === "courses" && <button type="button" className="cc-primary" disabled={pending || !!courseEditor || !!assignmentCourse}
+    <WorkspaceHeader id="training-heading" title="Employee training" icon={<GraduationCap size={22} aria-hidden="true" />}
+      context={company} description="Assign courses and record employee completions."
+      action={view === "courses" && <button type="button" className="primary-action compact-action" disabled={pending || !!courseEditor || !!assignmentCourse}
         onClick={() => { setCourseEditor("new"); setError(""); setNotice(""); }}>
         <Plus size={18} aria-hidden="true" /> Add course
-      </button>}
-    </header>
-    <nav className="cc-actions" aria-label="Training views">
-      <button className={view === "courses" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "courses"}
-        type="button" disabled={pending} onClick={() => changeView("courses")}>Course catalog</button>
-      <button className={view === "sessions" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "sessions"}
-        type="button" disabled={pending} onClick={() => changeView("sessions")}>Sessions</button>
-      <button className={view === "assignments" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "assignments"}
-        type="button" disabled={pending} onClick={() => changeView("assignments")}>Assignments</button>
-      <button className={view === "follow-up" ? "cc-primary" : "cc-secondary"} aria-pressed={view === "follow-up"}
-        type="button" disabled={pending} onClick={() => changeView("follow-up")}>Follow-up</button>
+      </button>} />
+    <nav className="shared-register-switcher" aria-label="Training views">
+      <button aria-pressed={view === "courses"} type="button" disabled={pending} onClick={() => changeView("courses")}>Course catalog</button>
+      <button aria-pressed={view === "sessions"} type="button" disabled={pending} onClick={() => changeView("sessions")}>Sessions</button>
+      <button aria-pressed={view === "assignments"} type="button" disabled={pending} onClick={() => changeView("assignments")}>Assignments</button>
+      <button aria-pressed={view === "follow-up"} type="button" disabled={pending} onClick={() => changeView("follow-up")}>Follow-up</button>
     </nav>
-    {notice && <p className="cc-notice" role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
+    {notice && <p className="workflow-message" role="status">{notice}</p>}
+    {error && <p className="denied-state" role="alert">{error}</p>}
     {view === "sessions" && <TrainingSessions tenantId={tenantId} />}
     {view === "follow-up" && <TrainingFollowUp tenantId={tenantId} onOpen={openFollowUp} />}
     {(view === "courses" || view === "assignments") && !current && <RecordWorkspaceSkeleton label="Loading training records" />}
