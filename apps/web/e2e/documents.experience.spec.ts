@@ -1,8 +1,10 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { authenticateWithKeycloak } from "./support/auth";
 
 const password = process.env.KEYCLOAK_USER_A_PASSWORD;
+test.use({ locale: "en-US", timezoneId: "UTC" });
 
 async function authenticate(page: Page) {
   await authenticateWithKeycloak(page, { username: "pmc-user-a", password: String(password) });
@@ -40,8 +42,8 @@ const units = [
   { id: unitB, code: "UI-B", name: "UI fixture B", status: "active" },
 ];
 
-function fixtureDocument(unit: string, suffix: string) {
-  return { id: `doc-${suffix}`, unit_id: unit, process_id: `process-${unit}`, code: `UI-DOC-${suffix}`, title: `Synthetic procedure ${suffix}`, document_type: "procedure", owner_user_id: null, status: "active", current_revision_id: null, row_version: 1, created_at: "2026-01-01T00:00:00Z" };
+function fixtureDocument(unit: string, suffix: string, currentRevisionId: string | null = null) {
+  return { id: `doc-${suffix}`, unit_id: unit, process_id: `process-${unit}`, code: `UI-DOC-${suffix}`, title: `Synthetic procedure ${suffix}`, document_type: "procedure", owner_user_id: null, status: "active", current_revision_id: currentRevisionId, row_version: 1, created_at: "2026-01-01T00:00:00Z" };
 }
 
 type FixtureFileState = "missing" | "rejected";
@@ -51,6 +53,8 @@ type DocumentFixtureState = {
   holdReferences: boolean;
   paged: boolean;
   withRevisions: boolean;
+  withCurrentRelease: boolean;
+  wrongUnit: boolean;
   revisionStatus: number;
   uploadStatus: number;
   createRevisionStatus: number;
@@ -82,10 +86,11 @@ function fixtureRevision(suffix: string, state: DocumentFixtureState) {
   };
 }
 
-async function fixtureWorkspace(page: Page, options: { withRevisions?: boolean } = {}) {
+async function fixtureWorkspace(page: Page, options: { withRevisions?: boolean; withCurrentRelease?: boolean } = {}) {
   const state: DocumentFixtureState = {
     denied: false, failReferences: false, holdReferences: false, paged: false,
-    withRevisions: Boolean(options.withRevisions), revisionStatus: 200, uploadStatus: 503,
+    withRevisions: Boolean(options.withRevisions), withCurrentRelease: Boolean(options.withCurrentRelease), wrongUnit: false,
+    revisionStatus: 200, uploadStatus: 503,
     createRevisionStatus: 503, createDocumentStatus: 503, fileStates: {}, revisionVersions: {},
     revisionReads: {}, mutations: [], unexpectedMutations: [],
   };
@@ -133,9 +138,11 @@ async function fixtureWorkspace(page: Page, options: { withRevisions?: boolean }
     else if (path === "/organization/units") body = units;
     else if (path === "/qms-access/effective") body = { unit_id: unit, capabilities: state.denied ? [] : state.withRevisions ? [...caps, "documents.review", "documents.approve", "documents.release"] : caps };
     else if (path === "/documents") {
-      body = state.paged
+      const records = state.wrongUnit ? [fixtureDocument(unitB, "B1")] : state.paged
         ? (url.searchParams.get("offset") === "50" ? [fixtureDocument(unit, "A51")] : Array.from({ length: 51 }, (_, index) => fixtureDocument(unit, `A${index + 1}`)))
-        : unit === unitA ? [fixtureDocument(unitA, "A1"), fixtureDocument(unitA, "A2")] : [fixtureDocument(unitB, "B1")];
+        : unit === unitA ? [fixtureDocument(unitA, "A1"), fixtureDocument(unitA, "A2", state.withCurrentRelease ? "revision-A2-current" : null)] : [fixtureDocument(unitB, "B1")];
+      const search = (url.searchParams.get("search") ?? "").toLowerCase();
+      body = records.filter(record => `${record.code} ${record.title}`.toLowerCase().includes(search));
     }
     else if (path === "/documents/processes") {
       if (state.holdReferences && unit === unitA) {
@@ -155,7 +162,14 @@ async function fixtureWorkspace(page: Page, options: { withRevisions?: boolean }
       const documentId = `doc-${suffix}`;
       state.revisionReads[documentId] = (state.revisionReads[documentId] ?? 0) + 1;
       if (state.revisionStatus !== 200) return route.fulfill({ status: state.revisionStatus, json: { detail: "Synthetic revision access failure" } });
-      body = state.withRevisions ? [fixtureRevision(suffix, state)] : [];
+      const revision = fixtureRevision(suffix, state);
+      const revisions: unknown[] = state.withRevisions ? [revision] : [];
+      if (state.withCurrentRelease && suffix === "A2") revisions.push({
+        ...revision, id: "revision-A2-current", revision: "R0", status: "released", file_state: "clean", file_size: 1_258_291,
+        reviewed_by_user_id: "fixture-reviewer", reviewed_by_display_name: "Synthetic reviewer",
+        approved_by_user_id: "fixture-approver", approved_by_display_name: "Synthetic approver", review_date: "2026-01-03", effective_date: "2026-01-04",
+      });
+      body = revisions;
     }
     else return route.fulfill({ status: 404, json: { detail: "Route outside document fixtures" } });
     return route.fulfill({ status: 200, json: body, headers: { "X-Tenant-ID": fixtureTenant } });
@@ -170,6 +184,83 @@ async function fixtureWorkspace(page: Page, options: { withRevisions?: boolean }
 }
 
 test.describe("document read-state fixtures (no backend mutations)", () => {
+  test("mobile document register navigates with focus and preserves the revision draft", async ({ page, browserName }, info) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.emulateMedia({ colorScheme: "light" });
+    const { panel, state } = await fixtureWorkspace(page, { withRevisions: true, withCurrentRelease: true });
+    const register = panel.locator(".document-list");
+    const record = register.getByRole("button", { name: /UI-DOC-A2/ });
+    const title = panel.getByRole("heading", { name: "Synthetic procedure A2" });
+    const history = panel.getByRole("list", { name: "Revision history" });
+    const back = panel.getByRole("button", { name: "Back to register" });
+    await expect(title).toHaveCount(0);
+    await expect(register).toBeVisible();
+    await page.screenshot({ fullPage: true, path: info.outputPath("document-register-mobile.png") });
+    await record.press("Enter");
+    await expect(title).toBeFocused();
+    await expect(register).toBeHidden();
+    await expect(history.getByRole("button", { name: /R0.*Current release/ })).toBeVisible();
+    await expect(history.getByRole("button", { name: /R1.*PDF not uploaded/ })).toBeVisible();
+    await history.getByRole("button", { name: /R0.*Current release/ }).click();
+    await expect(panel.getByRole("link", { name: "Download PDF" })).toBeVisible();
+    await expect(panel.getByText(/Synthetic approver/)).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const a11y = await new AxeBuilder({ page }).include(".documents-workspace")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(a11y.violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ fullPage: true, path: info.outputPath("document-detail-mobile.png") });
+    if (browserName === "chromium") await expect(page).toHaveScreenshot("document-detail-mobile.png", { fullPage: true });
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await panel.getByRole("button", { name: "New revision" }).click();
+    await panel.getByRole("textbox", { name: "Revision code" }).fill("R-NEXT");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await back.press("Enter");
+    await expect(record).toBeFocused();
+    await record.press("Enter");
+    await expect(panel.getByRole("textbox", { name: "Revision code" })).toHaveValue("R-NEXT");
+    await panel.getByRole("combobox", { name: "Organizational unit" }).selectOption(unitB);
+    await expect(register.getByRole("button", { name: /UI-DOC-B1/ })).toBeVisible();
+    await expect(title).toHaveCount(0);
+    expect(state.mutations).toHaveLength(0);
+  });
+
+  test("wide document register keeps both panes visible and rejects a mismatched unit", async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const { panel, state } = await fixtureWorkspace(page, { withRevisions: true, withCurrentRelease: true });
+    const register = panel.locator(".document-list");
+    await register.getByRole("button", { name: /UI-DOC-A2/ }).click();
+    await expect(panel.getByRole("heading", { name: "Synthetic procedure A2" })).toBeVisible();
+    await expect(register).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Back to register" })).toHaveCount(0);
+    await expect(panel.getByRole("list", { name: "Revision history" }).getByRole("button", { name: /Current release/ })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.evaluate(() => document.fonts.ready);
+    const a11y = await new AxeBuilder({ page }).include(".documents-workspace")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(a11y.violations).toEqual([]);
+    await page.screenshot({ fullPage: true, path: info.outputPath("document-control-desktop-dark.png") });
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(register).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Synthetic procedure A2" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await panel.getByRole("textbox", { name: "Find by code or title" }).fill("no result");
+    await panel.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(register.getByText("No documents match this search.")).toBeVisible();
+    await register.getByRole("button", { name: "Clear search" }).click();
+    await expect(register.getByRole("button", { name: /UI-DOC-A1/ })).toBeVisible();
+    state.wrongUnit = true;
+    await panel.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(panel.getByRole("alert")).toContainText("did not match the selected unit");
+    await expect(register.locator("li")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "New document", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("list", { name: "Revision history" })).toHaveCount(0);
+  });
+
   test("an empty process search can be cancelled and creation reopened", async ({ page }) => {
     const { panel } = await fixtureWorkspace(page);
     await panel.getByRole("button", { name: "New document", exact: true }).click();
@@ -273,7 +364,7 @@ test.describe("document command-feedback fixtures (all document writes intercept
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(panel.locator(".document-detail .detail-heading .eyebrow")).toHaveText("UI-DOC-A1");
     await expect(panel.locator(".revision-actions").getByText("Revision R1", { exact: true })).toBeVisible();
-    await expect(panel.locator(".revision-table-scroll")).toContainText("R1");
+    await expect(panel.getByRole("list", { name: "Revision history" })).toContainText("R1");
     await expect(panel.locator('.upload-control input[type="file"]')).toHaveCount(1);
     expect(state.revisionReads["doc-A1"]).toBe(readsBefore);
     expect(state.mutations).toHaveLength(0);
@@ -417,7 +508,7 @@ test.describe("document command-feedback fixtures (all document writes intercept
     await expect.poll(() => state.revisionReads["doc-A2"]).toBeGreaterThan(readsBefore);
     await expect(panel.locator(".document-detail .detail-heading .eyebrow")).toHaveText("UI-DOC-A2");
     await expect(panel.locator(".revision-actions").getByText("Revision R1", { exact: true })).toBeVisible();
-    await expect(panel.locator(".revision-table-scroll")).toContainText("rejected");
+    await expect(panel.getByRole("list", { name: "Revision history" })).toContainText("PDF rejected");
     await expect(panel.getByRole("link", { name: "Download PDF", exact: true })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await expect(panel.locator('.upload-control input[type="file"]')).toHaveCount(0);

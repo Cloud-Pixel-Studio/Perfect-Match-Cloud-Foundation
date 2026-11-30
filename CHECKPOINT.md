@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Control documental responsive · 30 noviembre 2026
+- El registro y el detalle se separan en móvil. En tablet y escritorio se ven juntos. El historial muestra la revisión liberada vigente, el estado del PDF y el acceso al detalle de preparación, revisión y aprobación.
+- Volver al registro conserva el borrador al reabrir el mismo documento. Cambiar de unidad limpia búsqueda y selección, y una respuesta incompatible con la unidad solicitada se descarta antes de mostrar registros o habilitar acciones.
+- Pasaron 382 unitarias, lint, tipos de la compilación y 27 recorridos Chromium en Linux. También pasaron dos recorridos en macOS y el flujo móvil en WebKit. Axe pasó a 375 y 1280 px. Se comprobó desbordamiento a 320 y 768 px. Las capturas de regresión móvil se compararon en Linux y macOS. Tres casos con Keycloak real se omitieron en esta ejecución.
+- Respaldo cifrado `CP-DOCUMENT-UX-00-20261130T065602Z` descifrado y cotejado. Rama `codex/document-register-ux` sobre el PR #73. La base mantiene bloqueos en Foundation security y evaluación de imágenes candidatas. Validación en la demo pendiente.
+
 ## Navegación móvil de módulos · 30 noviembre 2026
 - El selector móvil se reemplazó por un menú de módulos con búsqueda, módulo actual y acceso fijo en la barra. Móvil, escritorio e inicio comparten las agrupaciones del contexto activo. Los permisos personales están en **My work** para quienes los consultan. El bloqueo de navegación durante la edición de borradores se conserva.
 - Pasaron 382 unitarias web, lint, tipos, build y 49 recorridos en la ronda amplia con Chromium Linux. Tras corregir la selección con Enter en WebKit, pasaron ocho recorridos focalizados en Chromium y el recorrido de teclado en WebKit. Axe pasó en el menú móvil y las capturas se compararon en Linux y macOS. Dos recorridos con Keycloak real siguen pendientes en este entorno.
