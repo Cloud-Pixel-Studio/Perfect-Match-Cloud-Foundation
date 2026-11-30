@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardCheck, Plus, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronRight, ClipboardCheck, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CAPADocumentLinks } from "./capa-document-links";
 import { CAPASourceTraceability } from "./capa-source-traceability";
@@ -42,6 +42,18 @@ type CAPA = {
 const api = "/api/identity";
 const pageSize = 50;
 const label = (value: string) => value.replaceAll("_", " ");
+const sourceLabel = { ncr: "Nonconformity", risk: "Risk", other: "Other" };
+const methodLabel: Record<string, string> = { "5why": "5 Why", fishbone: "Fishbone", is_is_not: "Is / Is Not", other: "Other" };
+const stageGuidance: Record<string, string> = {
+  draft: "Choose a root cause method and start analysis.",
+  analysis: "Document the investigation, then start the action plan.",
+  action_planned: "Assign owners and due dates before starting implementation.",
+  implementation: "Complete the actions and record independent verification.",
+  effectiveness_review: "Actions are locked while effectiveness is assessed.",
+  effective: "Effectiveness was confirmed. Record the closure decision.",
+  cancelled: "This corrective action was cancelled with a recorded reason.",
+  closed: "This corrective action is closed and its history is preserved.",
+};
 
 async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${api}${path}`, { credentials: "include", signal });
@@ -51,6 +63,7 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 function message(cause: unknown): string {
   const code = cause instanceof Error ? cause.message : "";
+  if (code === "scope") return "The corrective action response did not match the selected record or unit.";
   if (["401", "403"].includes(code)) return "Your access changed. Refresh permissions or sign in again.";
   if (code === "404") return "The record or source is unavailable with your current access.";
   if (code === "409") return "The record changed or conflicts with its source. Refresh before saving.";
@@ -60,12 +73,13 @@ function message(cause: unknown): string {
 
 export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, target }: { onAccessDenied?: () => void; preferredUnitId?: string; onUnitChange?: (unitId: string) => void; target?: WorkspaceTarget | null }) {
   const [initialPreferredUnitId] = useState(preferredUnitId ?? "");
-  const [initialTarget] = useState(target?.source === "capa" ? target : null);
+  const [linkedTarget, setLinkedTarget] = useState(target?.source === "capa" ? target : null);
   const [units, setUnits] = useState<Unit[]>([]);
   const [unitId, setUnitId] = useState("");
   const [caps, setCaps] = useState<string[]>([]);
   const [rows, setRows] = useState<CAPA[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [readingCase, setReadingCase] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [sourceType, setSourceType] = useState<CAPA["source_type"]>("other");
@@ -96,7 +110,13 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
   const [refresh, setRefresh] = useState(0);
   const epoch = useRef(0);
   const targetFocused = useRef(false);
-  const selected = rows.find((row) => row.id === selectedId);
+  const targetOpened = useRef(false);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
+  const registerSelection = useRef<HTMLButtonElement>(null);
+  const selected = rows.find((row) => row.id === selectedId && row.unit_id === unitId);
+  const actionsInPlan = selected && ["action_planned", "implementation", "effectiveness_review", "effective", "closed", "cancelled"].includes(selected.state);
+  const reviewAvailable = selected && (["effectiveness_review", "effective", "closed"].includes(selected.state) || reviews.some(item => item.capa_id === selected.id));
+  const traceabilityAvailable = selected && (selected.source_ncr_id || selected.source_risk_id || caps.includes("control_instances.read") || caps.includes("documents.read"));
   const actionOffset = actionPage.id === selectedId ? actionPage.offset : 0;
   const reviewOffset = reviewPage.id === selectedId ? reviewPage.offset : 0;
   const canRead = caps.includes("capa.read");
@@ -112,29 +132,38 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
     if (!selectedId || !canRead) return () => controller.abort();
     void read<CAPAAction[]>(`/capas/${selectedId}/actions?limit=${pageSize}&offset=${actionOffset}`, controller.signal)
       .then(async (data) => {
-        if (initialTarget?.recordId === selectedId && initialTarget.subrecordId && !data.some((item) => item.id === initialTarget.subrecordId)) {
-          const requested = await read<CAPAAction>(`/capas/${selectedId}/actions/${initialTarget.subrecordId}`, controller.signal);
+        if (!Array.isArray(data) || data.some(item => item?.capa_id !== selectedId)) throw new Error("scope");
+        if (linkedTarget?.recordId === selectedId && linkedTarget.subrecordId && !data.some((item) => item.id === linkedTarget.subrecordId)) {
+          const requested = await read<CAPAAction>(`/capas/${selectedId}/actions/${linkedTarget.subrecordId}`, controller.signal);
+          if (requested?.id !== linkedTarget.subrecordId || requested.capa_id !== selectedId) throw new Error("scope");
           data = [...data, requested];
         }
         if (!controller.signal.aborted) setActions(data);
       })
-      .catch((cause) => { if (!controller.signal.aborted) setError(message(cause)); });
+      .catch((cause) => { if (!controller.signal.aborted) { setActions([]); setError(message(cause)); } });
     return () => controller.abort();
-  }, [selectedId, selected?.row_version, actionOffset, canRead, initialTarget]);
+  }, [selectedId, selected?.row_version, actionOffset, canRead, linkedTarget]);
 
   useEffect(() => {
-    if (!initialTarget?.subrecordId || targetFocused.current || !actions.some((item) => item.id === initialTarget.subrecordId)) return;
-    targetFocused.current = true;
-    const timer = window.setTimeout(() => document.getElementById(`capa-action-${initialTarget.subrecordId}`)?.focus(), 0);
+    if (!readingCase || loading || !linkedTarget || linkedTarget.recordId !== selectedId || targetFocused.current) return;
+    const subrecordId = linkedTarget.subrecordId;
+    if (subrecordId && !actions.some(item => item.id === subrecordId && item.capa_id === selectedId)) return;
+    const timer = window.setTimeout(() => {
+      const element = subrecordId ? document.getElementById(`capa-action-${subrecordId}`) : detailTitle.current;
+      if (element) { element.focus(); targetFocused.current = true; }
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [actions, initialTarget]);
+  }, [actions, linkedTarget, loading, readingCase, selectedId]);
 
   useEffect(() => {
     const controller = new AbortController();
     if (!selectedId || !canRead) return () => controller.abort();
     void read<CAPAEffectivenessReview[]>(`/capas/${selectedId}/effectiveness-reviews?limit=${pageSize}&offset=${reviewOffset}`, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setReviews(data); })
-      .catch((cause) => { if (!controller.signal.aborted) setError(message(cause)); });
+      .then((data) => {
+        if (!Array.isArray(data) || data.some(item => item?.capa_id !== selectedId)) throw new Error("scope");
+        if (!controller.signal.aborted) setReviews(data);
+      })
+      .catch((cause) => { if (!controller.signal.aborted) { setReviews([]); setError(message(cause)); } });
     return () => controller.abort();
   }, [selectedId, selected?.row_version, reviewOffset, canRead]);
 
@@ -156,29 +185,34 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
     if (!unitId) return () => controller.abort();
     const timer = window.setTimeout(() => {
       setLoading(true); setError("");
-      void read<{ capabilities: string[] }>(`/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`, controller.signal)
+      void read<{ unit_id: string; capabilities: string[] }>(`/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`, controller.signal)
       .then(async (access) => {
         if (controller.signal.aborted || revision !== epoch.current) return;
+        if (access?.unit_id !== unitId || !Array.isArray(access.capabilities)) throw new Error("scope");
         setCaps(access.capabilities);
-        if (!access.capabilities.includes("capa.read")) { setRows([]); setSelectedId(""); return; }
+        if (!access.capabilities.includes("capa.read")) { setRows([]); setSelectedId(""); setReadingCase(false); return; }
         const params = new URLSearchParams({ unit_id: unitId, q: query.q, limit: String(pageSize), offset: String(query.offset) });
         let data = await read<CAPA[]>(`/capas?${params}`, controller.signal);
-        if (initialTarget && !data.some((item) => item.id === initialTarget.recordId)) {
-          const requested = await read<CAPA>(`/capas/${initialTarget.recordId}`, controller.signal);
-          if (requested.unit_id === unitId) data = [...data, requested];
+        if (!Array.isArray(data) || data.some(row => row?.unit_id !== unitId)) throw new Error("scope");
+        const targetId = linkedTarget && (!linkedTarget.unitId || linkedTarget.unitId === unitId) ? linkedTarget.recordId : null;
+        if (targetId && !data.some(item => item.id === targetId)) {
+          const requested = await read<CAPA>(`/capas/${targetId}`, controller.signal);
+          if (requested?.unit_id !== unitId || requested.id !== targetId) throw new Error("scope");
+          data = [...data, requested];
         }
         if (controller.signal.aborted || revision !== epoch.current) return;
         setRows(data);
-        setSelectedId((current) => initialTarget && data.some((item) => item.id === initialTarget.recordId)
-          ? initialTarget.recordId : data.some((item) => item.id === current) ? current : data[0]?.id ?? "");
+        setSelectedId(current => data.some(item => item.id === current) ? current : targetId ?? data[0]?.id ?? "");
+        if (targetId && !targetOpened.current) { targetOpened.current = true; setReadingCase(true); }
       }).catch((cause) => {
         if (controller.signal.aborted || revision !== epoch.current) return;
-        setRows([]); setSelectedId(""); setError(message(cause));
+        setRows([]); setSelectedId(""); setReadingCase(false); setError(message(cause));
+        if (cause instanceof Error && cause.message === "scope") setCaps([]);
         if (cause instanceof Error && ["401", "403"].includes(cause.message)) { setCaps([]); onAccessDenied?.(); }
       }).finally(() => { if (!controller.signal.aborted && revision === epoch.current) setLoading(false); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [unitId, query, refresh, onAccessDenied, initialTarget]);
+  }, [unitId, query, refresh, onAccessDenied, linkedTarget]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -240,7 +274,7 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
       if (!response.ok) throw new Error(String(response.status));
       const saved = await response.json() as CAPA;
       setCreating(false); setEditing(false); setSelectedId(saved.id);
-      if (!record) { setSearch(saved.code); setQuery({ q: saved.code, offset: 0 }); }
+      if (!record) { setReadingCase(true); setSearch(saved.code); setQuery({ q: saved.code, offset: 0 }); }
       else setRefresh((current) => current + 1);
       setNotice(record?.state === "analysis" ? "CAPA details saved." : "Draft saved with its source and audit history.");
     } catch (cause) {
@@ -440,10 +474,10 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
 
   function reviewPanel(record: CAPA) {
     const visibleReviews = reviews.filter((item) => item.capa_id === record.id);
-    return <section className="ncr-editor" aria-label="Effectiveness review"><p className="eyebrow">Effectiveness</p><h4>Review history</h4>
-      {visibleReviews.length ? <ol className="ncr-record-list capa-action-list">{visibleReviews.map((item) => <li key={item.id}><div className="ncr-list-heading"><strong>Cycle {item.cycle_number}</strong><span className="process-status">{label(item.decision)}</span></div><p>{item.notes}</p><small>{new Date(item.reviewed_at).toLocaleString()} · {item.active_action_count} active · {item.verified_action_count} verified · {item.cancelled_action_count} cancelled</small></li>)}</ol> : <p className="qms-history-caption">No effectiveness decision has been recorded.</p>}
-      <nav className="ncr-pagination" aria-label="Effectiveness review pages"><button type="button" disabled={busy || reviewOffset === 0} onClick={() => setReviewPage({ id: record.id, offset: Math.max(0, reviewOffset - pageSize) })}>Previous</button><span>Page {Math.floor(reviewOffset / pageSize) + 1}</span><button type="button" disabled={busy || visibleReviews.length < pageSize} onClick={() => setReviewPage({ id: record.id, offset: reviewOffset + pageSize })}>Next</button></nav>
-      {record.state === "effectiveness_review" && canReview && <form onSubmit={(event) => void saveEffectivenessReview(event, record)}><fieldset className="ncr-editor-content" disabled={busy}><p className="qms-history-caption">The reviewer must be independent of everyone who completed an action.</p><label>Decision<select name="decision" required><option value="effective">Effective</option><option value="ineffective">Ineffective — return to action planning</option></select></label><label>Assessment notes<textarea name="notes" required maxLength={4000} rows={4} /></label><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Record effectiveness</button></div></fieldset></form>}
+    return <section className="ncr-editor" id="capa-effectiveness" tabIndex={-1} aria-label="Effectiveness review"><p className="eyebrow">Effectiveness</p><h4>Review history</h4>
+      {visibleReviews.length ? <ol className="ncr-record-list capa-action-list">{visibleReviews.map((item) => <li key={item.id}><div className="ncr-list-heading"><strong>Cycle {item.cycle_number}</strong><span className="process-status capa-review-decision" data-decision={item.decision}>{label(item.decision)}</span></div><p>{item.notes}</p><small>{new Date(item.reviewed_at).toLocaleString()} · {item.active_action_count} active · {item.verified_action_count} verified · {item.cancelled_action_count} cancelled</small></li>)}</ol> : <p className="qms-history-caption">No effectiveness decision has been recorded.</p>}
+      {(reviewOffset > 0 || visibleReviews.length >= pageSize) && <nav className="ncr-pagination" aria-label="Effectiveness review pages"><button type="button" disabled={busy || reviewOffset === 0} onClick={() => setReviewPage({ id: record.id, offset: Math.max(0, reviewOffset - pageSize) })}>Previous</button><span>Page {Math.floor(reviewOffset / pageSize) + 1}</span><button type="button" disabled={busy || visibleReviews.length < pageSize} onClick={() => setReviewPage({ id: record.id, offset: reviewOffset + pageSize })}>Next</button></nav>}
+      {record.state === "effectiveness_review" && canReview && <form onSubmit={(event) => void saveEffectivenessReview(event, record)}><fieldset className="ncr-editor-content" disabled={busy}><p className="qms-history-caption">The reviewer must be independent of everyone who completed an action.</p><label>Decision<select name="decision" defaultValue="" required><option value="" disabled>Select an outcome</option><option value="effective">Effective</option><option value="ineffective">Ineffective — return to action planning</option></select></label><label>Assessment notes<textarea name="notes" required maxLength={4000} rows={4} /></label><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Record effectiveness</button></div></fieldset></form>}
       {record.state === "effective" && canReview && <form onSubmit={(event) => void saveClosure(event, record)}><fieldset className="ncr-editor-content" disabled={busy}><label>Closure notes<textarea name="closure_notes" required maxLength={4000} rows={4} /></label><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Close corrective action</button></div></fieldset></form>}
       {record.state === "closed" && <div><h4>Closure</h4><p>{record.closure_notes}</p><small>Closed {record.closed_at ? new Date(record.closed_at).toLocaleString() : ""}</small></div>}
     </section>;
@@ -465,9 +499,9 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
   function actionPanel(record: CAPA) {
     const visibleActions = actions.filter((item) => item.capa_id === record.id);
     const action = visibleActions.find((item) => item.id === actionEditingId);
-    return <section className="ncr-editor" aria-label="Action plan register"><div className="ncr-detail-heading"><div><p className="eyebrow">Plan execution</p><h4>Actions</h4></div>{canManage && record.state === "action_planned" && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setActionEditingId(actionEditingId === "new" ? "" : "new")}>{actionEditingId === "new" ? "Cancel" : "Add action"}</button>}</div>
-      {visibleActions.length ? <ul className="ncr-record-list capa-action-list">{visibleActions.map((item) => <li id={`capa-action-${item.id}`} className={initialTarget?.subrecordId === item.id ? "action-target-record" : undefined} tabIndex={-1} key={item.id}><div className="ncr-list-heading"><strong>{item.title}</strong><span className="process-status">{label(item.state)}</span></div><p>{item.description}</p><small>Due {item.due_date} · {members.find((member) => member.id === item.owner_user_id)?.display_name ?? "Assigned owner"}</small>{item.verified_at && <small>Verified {new Date(item.verified_at).toLocaleString()} · {item.verification_notes}</small>}{item.cancelled_at && <small>Cancelled {new Date(item.cancelled_at).toLocaleString()} · {item.cancellation_reason}</small>}{canManage && record.state === "action_planned" && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setActionEditingId(actionEditingId === item.id ? "" : item.id)}>{actionEditingId === item.id ? "Cancel" : "Edit action"}</button>}{record.state === "implementation" && <div className="ncr-form-actions">{canManage && item.state === "open" && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => void transitionAction(record, item, "in_progress")}>Start</button>}{canManage && ["open", "in_progress"].includes(item.state) && <button className="primary-action compact-action" type="button" disabled={busy} onClick={() => void transitionAction(record, item, "completed")}>Mark completed</button>}{canReview && item.state === "completed" && <button className="primary-action compact-action" type="button" disabled={busy} onClick={() => setActionTransition({ id: item.id, target: "verified" })}>Verify</button>}{canReview && ["open", "in_progress", "completed"].includes(item.state) && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setActionTransition({ id: item.id, target: "cancelled" })}>Cancel action</button>}</div>}{transitionForm(record, item)}</li>)}</ul> : <p className="qms-history-caption">No actions have been assigned yet.</p>}
-      <nav className="ncr-pagination" aria-label="Action pages"><button type="button" disabled={busy || actionOffset === 0} onClick={() => setActionPage({ id: record.id, offset: Math.max(0, actionOffset - pageSize) })}>Previous</button><span>Page {Math.floor(actionOffset / pageSize) + 1}</span><button type="button" disabled={busy || visibleActions.length < pageSize} onClick={() => setActionPage({ id: record.id, offset: actionOffset + pageSize })}>Next</button></nav>
+    return <section className="ncr-editor" id="capa-action-plan" tabIndex={-1} aria-label="Action plan register"><div className="ncr-detail-heading"><div><p className="eyebrow">Plan execution</p><h4>Actions</h4></div>{canManage && record.state === "action_planned" && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setActionEditingId(actionEditingId === "new" ? "" : "new")}>{actionEditingId === "new" ? "Cancel" : "Add action"}</button>}</div>
+      {visibleActions.length ? <ul className="ncr-record-list capa-action-list">{visibleActions.map((item) => <li id={`capa-action-${item.id}`} className={linkedTarget?.subrecordId === item.id ? "action-target-record" : undefined} tabIndex={-1} key={item.id}><div className="ncr-list-heading"><strong>{item.title}</strong><span className="process-status">{label(item.state)}</span></div><p>{item.description}</p><small>Due {item.due_date} · {members.find((member) => member.id === item.owner_user_id)?.display_name ?? "Assigned owner"}</small>{item.verified_at && <small>Verified {new Date(item.verified_at).toLocaleString()} · {item.verification_notes}</small>}{item.cancelled_at && <small>Cancelled {new Date(item.cancelled_at).toLocaleString()} · {item.cancellation_reason}</small>}{canManage && record.state === "action_planned" && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setActionEditingId(actionEditingId === item.id ? "" : item.id)}>{actionEditingId === item.id ? "Cancel" : "Edit action"}</button>}{record.state === "implementation" && <div className="ncr-form-actions">{canManage && item.state === "open" && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => void transitionAction(record, item, "in_progress")}>Start</button>}{canManage && ["open", "in_progress"].includes(item.state) && <button className="primary-action compact-action" type="button" disabled={busy} onClick={() => void transitionAction(record, item, "completed")}>Mark completed</button>}{canReview && item.state === "completed" && <button className="primary-action compact-action" type="button" disabled={busy} onClick={() => setActionTransition({ id: item.id, target: "verified" })}>Verify</button>}{canReview && ["open", "in_progress", "completed"].includes(item.state) && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => setActionTransition({ id: item.id, target: "cancelled" })}>Cancel action</button>}</div>}{transitionForm(record, item)}</li>)}</ul> : <p className="qms-history-caption">No actions have been assigned yet.</p>}
+      {(actionOffset > 0 || visibleActions.length >= pageSize) && <nav className="ncr-pagination" aria-label="Action pages"><button type="button" disabled={busy || actionOffset === 0} onClick={() => setActionPage({ id: record.id, offset: Math.max(0, actionOffset - pageSize) })}>Previous</button><span>Page {Math.floor(actionOffset / pageSize) + 1}</span><button type="button" disabled={busy || visibleActions.length < pageSize} onClick={() => setActionPage({ id: record.id, offset: actionOffset + pageSize })}>Next</button></nav>}
       {canManage && record.state === "action_planned" && actionEditingId && <form key={action?.id ?? "new-action"} onSubmit={(event) => void saveAction(event, record, action)}><fieldset className="ncr-editor-content" disabled={busy}><div className="ncr-form-grid"><label className="ncr-wide">Action title<input name="title" defaultValue={action?.title ?? ""} maxLength={160} required /></label><label className="ncr-wide">Description<textarea name="description" defaultValue={action?.description ?? ""} maxLength={4000} rows={3} required /></label><label>Responsible person<select name="owner_user_id" defaultValue={action?.owner_user_id ?? ""} required><option value="">Select a person</option>{action && !members.some((member) => member.id === action.owner_user_id) && <option value={action.owner_user_id}>Current owner</option>}{members.map((member) => <option key={member.id} value={member.id}>{member.display_name}</option>)}</select></label><label>Due date<input name="due_date" type="date" defaultValue={action?.due_date ?? ""} required /></label></div><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">{action ? "Save action" : "Add action"}</button></div></fieldset></form>}
       {canManage && record.state === "action_planned" && visibleActions.length > 0 && <div className="ncr-form-actions"><button className="primary-action compact-action" type="button" disabled={busy} onClick={() => void command(record, "implementation/start", "POST", { expected_version: record.row_version }, "Implementation started. Planned action details are locked.")}>Start implementation</button></div>}
       {canManage && record.state === "implementation" && <div className="ncr-form-actions"><button className="primary-action compact-action" type="button" disabled={busy} onClick={() => void command(record, "effectiveness-review/start", "POST", { expected_version: record.row_version }, "All active actions are ready for effectiveness review.")}>Submit for effectiveness review</button></div>}
@@ -499,15 +533,131 @@ export function CAPAWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, t
     </form>;
   }
 
-  return <section className="ncr-panel" aria-labelledby="capa-heading" aria-busy={loading || busy}>
-    <div className="workspace-heading"><div><p className="eyebrow">Continuous improvement</p><h2 id="capa-heading"><ClipboardCheck size={22} aria-hidden="true" /> Corrective actions</h2><p className="workspace-subtitle">Register a CAPA with a traceable nonconformity or risk source.</p></div><button className="secondary-action compact-action" type="button" disabled={busy || !unitId} onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={16} aria-hidden="true" /> Refresh</button></div>
-    <fieldset className="ncr-toolbar" disabled={busy}><label>Organization scope<select value={unitId} onChange={(event) => { setUnitId(event.target.value); onUnitChange?.(event.target.value); setCaps([]); setRows([]); setSelectedId(""); setCreating(false); setEditing(false); setSearch(""); setQuery({ q: "", offset: 0 }); }}><option value="">Select a unit</option>{units.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>{canRead && <form onSubmit={(event) => { event.preventDefault(); setCreating(false); setEditing(false); setQuery({ q: search.trim(), offset: 0 }); }}><label>Find by code or title<input value={search} maxLength={160} onChange={(event) => setSearch(event.target.value)} /></label><button className="secondary-action compact-action" type="submit">Search</button></form>}</fieldset>
+  function openCase(id: string) {
+    if (id !== selectedId) {
+      setSelectedId(id); setEditing(false); setActionEditingId(""); setActionTransition({ id: "", target: "" });
+    }
+    setCreating(false);
+    setReadingCase(true);
+    if (window.matchMedia("(max-width: 800px)").matches) window.requestAnimationFrame(() => detailTitle.current?.focus());
+  }
+
+  function returnToRegister() {
+    setReadingCase(false);
+    window.requestAnimationFrame(() => registerSelection.current?.focus());
+  }
+
+  return <section className="ncr-panel case-workspace capa-workspace" data-view={readingCase && selected && !creating ? "detail" : "register"}
+    aria-labelledby="capa-heading" aria-busy={loading || busy}>
+    <div className="workspace-heading ncr-workspace-heading">
+      <div><p className="eyebrow">Continuous improvement</p><h2 id="capa-heading"><ClipboardCheck size={22} aria-hidden="true" /> Corrective actions</h2>
+        <p className="workspace-subtitle">Investigate causes, track actions and verify effectiveness.</p></div>
+      <button className="secondary-action compact-action" title="Refresh" type="button" disabled={busy || loading || !unitId}
+        onClick={() => setRefresh(value => value + 1)}><RefreshCw size={16} aria-hidden="true" /><span className="ncr-refresh-label">Refresh</span></button>
+    </div>
+    <fieldset className="ncr-toolbar" disabled={busy}>
+      <label>Organization scope<select value={unitId} onChange={event => {
+        const nextUnit = event.target.value;
+        setUnitId(nextUnit); onUnitChange?.(nextUnit); setLoading(Boolean(nextUnit));
+        setLinkedTarget(null); setReadingCase(false); setCaps([]); setRows([]); setSelectedId(""); setCreating(false); setEditing(false);
+        setActions([]); setReviews([]); setActionEditingId(""); setActionTransition({ id: "", target: "" }); setSearch(""); setQuery({ q: "", offset: 0 });
+      }}><option value="">Select a unit</option>{units.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+      {canRead && <form className="ncr-register-search" onSubmit={event => {
+        event.preventDefault(); setLinkedTarget(null); setReadingCase(false); setCreating(false); setEditing(false);
+        setActionEditingId(""); setActionTransition({ id: "", target: "" }); setQuery({ q: search.trim(), offset: 0 });
+      }}><label>Find by code or title<input value={search} maxLength={160} onChange={event => setSearch(event.target.value)} /></label>
+        <button className="secondary-action compact-action" type="submit">Search</button></form>}
+    </fieldset>
     {error && <p className="denied-state" role="alert">{error}</p>}{notice && <p className="workflow-message" role="status">{notice}</p>}
-    {loading ? <RecordWorkspaceSkeleton label="Loading corrective action access and records" /> : !unitId ? <p className="ncr-empty">Select an active organization unit.</p> : !canRead ? <p className="ncr-empty">No corrective action read responsibility is assigned for this unit.</p> : <>
-      {canManage && <div className="ncr-create-action"><button className="primary-action compact-action" type="button" disabled={busy || !canCreate} onClick={() => { setCreating((value) => !value); setEditing(false); setSourceType("other"); setProcessId(""); setOriginId(""); setOwnerId(""); }}><Plus size={16} aria-hidden="true" /> New corrective action</button>{!canCreate && <p className="qms-history-caption">Process read responsibility is needed to register a CAPA.</p>}</div>}
+    {loading ? <RecordWorkspaceSkeleton label="Loading corrective action access and records" /> : !unitId
+      ? <p className="ncr-empty">Select an active organization unit.</p> : !canRead
+      ? <p className="ncr-empty">No corrective action read responsibility is assigned for this unit.</p> : <>
+      {canManage && <div className="ncr-create-action"><button className="primary-action compact-action" type="button" disabled={busy || !canCreate}
+        onClick={() => { setReadingCase(false); setCreating(value => !value); setEditing(false); setSourceType("other"); setProcessId(""); setOriginId(""); setOwnerId(""); }}>
+        <Plus size={16} aria-hidden="true" /> New corrective action</button>
+        {!canCreate && <p className="qms-history-caption">Process read responsibility is needed to register a CAPA.</p>}</div>}
       {creating && canCreate && editor()}
-      <div className="ncr-register-grid"><aside aria-label="Corrective action register"><h3>Register <span>{rows.length}</span></h3>{rows.length ? <ul className="ncr-record-list">{rows.map((row) => <li key={row.id}><button type="button" aria-pressed={row.id === selectedId} disabled={busy} onClick={() => { setSelectedId(row.id); setCreating(false); setEditing(false); }}><span className="ncr-list-heading"><strong>{row.code}</strong><span className="process-status">{label(row.state)}</span></span><span>{row.name}</span><small>{label(row.source_type)}{(row.source_code || row.source_reference) ? ` · ${row.source_code || row.source_reference}` : ""}</small></button></li>)}</ul> : <p className="ncr-empty">No corrective actions match this scope and search.</p>}<nav className="ncr-pagination" aria-label="Corrective action pages"><button type="button" disabled={busy || query.offset === 0} onClick={() => setQuery({ ...query, offset: Math.max(0, query.offset - pageSize) })}>Previous</button><span>Page {Math.floor(query.offset / pageSize) + 1}</span><button type="button" disabled={busy || rows.length < pageSize} onClick={() => setQuery({ ...query, offset: query.offset + pageSize })}>Next</button></nav></aside>
-        <div>{selected ? <article className="ncr-detail"><div className="ncr-detail-heading"><div><p className="eyebrow">{selected.code} · {label(selected.source_type)}</p><h3>{selected.name}</h3></div><span className="process-status">{label(selected.state)}</span></div><p className="ncr-description">{selected.problem_statement}</p><dl className="ncr-metadata"><div><dt>Source</dt><dd>{selected.source_code || "Other source"}</dd></div>{selected.source_reference && <div><dt>Source reference</dt><dd>{selected.source_reference}</dd></div>}<div><dt>Source state at registration</dt><dd>{selected.source_state ? label(selected.source_state) : "Not applicable"}</dd></div><div><dt>Target</dt><dd>{selected.target_date ?? "Not set"}</dd></div><div><dt>Root cause method</dt><dd>{selected.root_cause_method ? label(selected.root_cause_method) : "Not selected"}</dd></div></dl><p className="qms-history-caption">{selected.state === "draft" ? "Choose a root cause method and start analysis." : selected.state === "analysis" ? "Document the investigation, then start the action plan." : selected.state === "action_planned" ? "The verified investigation is locked. Assign actions with owners and due dates before execution." : selected.state === "implementation" ? "Execute actions and record an independent verification." : selected.state === "effectiveness_review" ? "Actions are locked while effectiveness is assessed." : selected.state === "effective" ? "Effectiveness was confirmed. Add closure notes to finish." : selected.state === "cancelled" ? "This corrective action was cancelled with a recorded reason." : "This corrective action is closed and its history is preserved."}</p>{canManage && ["draft", "analysis"].includes(selected.state) && <button className="secondary-action compact-action" type="button" disabled={busy} onClick={() => { setEditing((value) => !value); setCreating(false); setOwnerId(selected.owner_user_id ?? ""); }}>{editing ? "Cancel editing" : "Edit details"}</button>}{editing && canManage && editor(selected)}{canManage && !editing && selected.state === "draft" && <button className="primary-action compact-action" type="button" disabled={busy || !selected.root_cause_method} onClick={() => void command(selected, "analysis/start", "POST", { expected_version: selected.row_version }, "Root cause analysis started with a fixed method template.")}>Start analysis</button>}{selected.state === "analysis" && !editing && <>{analysisEditor(selected)}{canManage && planEditor(selected)}</>}{["action_planned", "implementation", "effectiveness_review", "effective", "closed", "cancelled"].includes(selected.state) && <><div className="ncr-editor"><h4>Verified investigation</h4><p>{selected.analysis_summary}</p><h4>Root cause</h4><p>{selected.verified_root_cause}</p><h4>Action plan scope</h4><p>{selected.plan_summary}</p><p className="qms-history-caption">Planned {selected.planned_at ? new Date(selected.planned_at).toLocaleString() : ""}</p></div>{actionPanel(selected)}{(["effectiveness_review", "effective", "closed"].includes(selected.state) || reviews.some((item) => item.capa_id === selected.id)) && reviewPanel(selected)}</>}<CAPASourceTraceability key={`source-${selected.id}-${selected.row_version}`} source={selected} />{caps.includes("control_instances.read") && <CAPATraceLinks key={`trace-${selected.id}-${unitId}`} capa={selected} canRead={canRead && caps.includes("control_instances.read")} canManage={canManage} disabled={busy} onChanged={refreshLinksParent} onAccessChanged={linksAccessChanged} />}{caps.includes("documents.read") && <CAPADocumentLinks key={`${selected.id}-${unitId}`} capa={selected} canRead={canRead && caps.includes("documents.read")} canManage={canManage} disabled={busy} onChanged={refreshLinksParent} onAccessChanged={linksAccessChanged} />}{cancelPanel(selected)}</article> : <div className="ncr-empty"><strong>Select a record</strong><p>Review its source and problem statement.</p></div>}</div></div>
+
+      <div className="ncr-register-grid" data-empty={!selected}>
+        <aside aria-label="Corrective action register">
+          <h3>Corrective action register <span>{rows.length}</span></h3>
+          {rows.length ? <ul role="list" className="ncr-record-list">{rows.map(row => {
+            const active = row.id === selectedId;
+            return <li key={row.id}><button type="button" ref={active ? registerSelection : undefined} aria-pressed={active}
+              disabled={busy} onClick={() => openCase(row.id)}>
+              <span className="ncr-case-row-icon"><ClipboardCheck size={17} aria-hidden="true" /></span>
+              <span className="ncr-case-row-copy"><small>{row.code}</small><strong>{row.name}</strong>
+                <span className="ncr-case-meta"><span className="ncr-case-state">{label(row.state)}</span><small>{row.source_code || sourceLabel[row.source_type]}</small></span>
+                {row.target_date && <small>Target {row.target_date}</small>}
+              </span>
+              <ChevronRight className="ncr-case-row-arrow" size={16} aria-hidden="true" />
+            </button></li>;
+          })}</ul> : <p className="ncr-empty">No corrective actions match this scope and search.</p>}
+          {(query.offset > 0 || rows.length >= pageSize) && <nav className="ncr-pagination" aria-label="Corrective action pages">
+            <button type="button" disabled={busy || query.offset === 0} onClick={() => {
+              setLinkedTarget(null); setReadingCase(false); setQuery({ ...query, offset: Math.max(0, query.offset - pageSize) });
+            }}>Previous</button><span>Page {Math.floor(query.offset / pageSize) + 1}</span>
+            <button type="button" disabled={busy || rows.length < pageSize} onClick={() => {
+              setLinkedTarget(null); setReadingCase(false); setQuery({ ...query, offset: query.offset + pageSize });
+            }}>Next</button>
+          </nav>}
+        </aside>
+        {selected && <article className="ncr-detail ncr-case-detail" key={selected.id} aria-labelledby="capa-case-title">
+          <button className="secondary-action compact-action ncr-case-back" type="button" disabled={busy} onClick={returnToRegister}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to corrective action register
+          </button>
+          <div className="ncr-detail-heading">
+            <div><p className="eyebrow">{selected.code}</p><h3 ref={detailTitle} id="capa-case-title" tabIndex={-1}>{selected.name}</h3>
+              <div className="ncr-case-meta"><span className="ncr-case-state">{label(selected.state)}</span><span>{sourceLabel[selected.source_type]}</span></div>
+            </div>
+            {canManage && ["draft", "analysis"].includes(selected.state) && <button className="secondary-action compact-action" type="button"
+              disabled={busy} onClick={() => { setEditing(value => !value); setCreating(false); setOwnerId(selected.owner_user_id ?? ""); }}>
+              {editing ? "Cancel editing" : "Edit details"}</button>}
+          </div>
+          <dl className="ncr-metadata ncr-case-priority">
+            <div><dt>Target date</dt><dd>{selected.target_date ?? "Not set"}</dd></div>
+            <div><dt>Source</dt><dd>{selected.source_code || selected.source_reference || sourceLabel[selected.source_type]}</dd></div>
+            <div><dt>Root cause method</dt><dd>{selected.root_cause_method ? methodLabel[selected.root_cause_method] ?? label(selected.root_cause_method) : "Not selected"}</dd></div>
+          </dl>
+          <p className="capa-stage-guidance">{stageGuidance[selected.state]}</p>
+          {(actionsInPlan || traceabilityAvailable) && <nav className="capa-record-jumps" aria-label="Corrective action sections">
+            {actionsInPlan && <button type="button" className="secondary-action compact-action" onClick={() => document.getElementById("capa-action-plan")?.focus()}>
+              Action plan <ArrowDown size={15} aria-hidden="true" /></button>}
+            {actionsInPlan && reviewAvailable && <button type="button" className="secondary-action compact-action" onClick={() => document.getElementById("capa-effectiveness")?.focus()}>
+              Effectiveness <ArrowDown size={15} aria-hidden="true" /></button>}
+            {traceabilityAvailable && <button type="button" className="secondary-action compact-action" onClick={() => document.getElementById("capa-traceability")?.focus()}>
+              Traceability <ArrowDown size={15} aria-hidden="true" /></button>}
+          </nav>}
+          {editing && canManage && editor(selected)}
+          <p className="ncr-description">{selected.problem_statement}</p>
+          <details className="ncr-timeline"><summary>Source at registration</summary>
+            <dl className="ncr-metadata">{selected.source_reference && <div><dt>Source reference</dt><dd>{selected.source_reference}</dd></div>}
+              <div><dt>Source state at registration</dt><dd>{selected.source_state ? label(selected.source_state) : "Not applicable"}</dd></div></dl></details>
+          {canManage && !editing && selected.state === "draft" && <button className="primary-action compact-action" type="button"
+            disabled={busy || !selected.root_cause_method} onClick={() => void command(selected, "analysis/start", "POST", { expected_version: selected.row_version }, "Root cause analysis started with a fixed method template.")}>Start analysis</button>}
+          {selected.state === "analysis" && !editing && <>{analysisEditor(selected)}{canManage && planEditor(selected)}</>}
+          {actionsInPlan && <>
+            <details className="ncr-timeline"><summary>Verified investigation and plan scope</summary>
+              <dl className="ncr-narratives">
+                <div><dt>Verified investigation</dt><dd>{selected.analysis_summary || "Not recorded"}</dd></div>
+                <div><dt>Root cause</dt><dd>{selected.verified_root_cause || "Not recorded"}</dd></div>
+                <div><dt>Action plan scope</dt><dd>{selected.plan_summary || "Not recorded"}</dd></div>
+                {selected.planned_at && <div><dt>Planned</dt><dd>{new Date(selected.planned_at).toLocaleString()}</dd></div>}
+              </dl>
+            </details>
+            {actionPanel(selected)}
+            {reviewAvailable && reviewPanel(selected)}
+          </>}
+          {traceabilityAvailable && <section id="capa-traceability" tabIndex={-1} aria-label="Corrective action traceability">
+            <CAPASourceTraceability key={`source-${selected.id}-${selected.row_version}`} source={selected} />
+            {caps.includes("control_instances.read") && <CAPATraceLinks key={`trace-${selected.id}-${unitId}`} capa={selected}
+              canRead={canRead && caps.includes("control_instances.read")} canManage={canManage} disabled={busy} onChanged={refreshLinksParent} onAccessChanged={linksAccessChanged} />}
+            {caps.includes("documents.read") && <CAPADocumentLinks key={`${selected.id}-${unitId}`} capa={selected}
+              canRead={canRead && caps.includes("documents.read")} canManage={canManage} disabled={busy} onChanged={refreshLinksParent} onAccessChanged={linksAccessChanged} />}
+          </section>}
+          {cancelPanel(selected)}
+        </article>}
+      </div>
     </>}
   </section>;
 }

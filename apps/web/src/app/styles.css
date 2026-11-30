@@ -51,9 +51,9 @@ button, input, select { font: inherit; }
 .ncr-list-heading, .ncr-detail-heading, .ncr-badges { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--pm-space-2); }
 .ncr-detail-heading { align-items: flex-start; }
 .ncr-detail-heading h3 { margin: var(--pm-space-2) 0; overflow-wrap: anywhere; }
-.ncr-workspace .secondary-action { margin-top: 0; }
-.ncr-workspace .ncr-toolbar { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
-.ncr-workspace .ncr-register-search { grid-template-columns: minmax(0, 1fr) auto; }
+.case-workspace .secondary-action { margin-top: 0; }
+.case-workspace .ncr-toolbar { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
+.case-workspace .ncr-register-search { grid-template-columns: minmax(0, 1fr) auto; }
 .ncr-register-search > button { align-self: end; }
 .ncr-register-filters { grid-column: 1 / -1; }
 .ncr-register-filters summary {
@@ -75,9 +75,9 @@ button, input, select { font: inherit; }
 .ncr-register-filters summary > span { color: var(--pm-text-muted); font-size: var(--pm-text-xs); }
 .ncr-register-filters[open] > summary { background: var(--pm-primary-soft); border-color: var(--pm-primary); }
 .ncr-register-filters > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--pm-space-3); padding-top: var(--pm-space-3); }
-.ncr-workspace .ncr-register-grid[data-empty="true"] { grid-template-columns: minmax(0, 1fr); }
-.ncr-workspace .ncr-record-list { padding: var(--pm-space-1); }
-.ncr-workspace .ncr-record-list button { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+.case-workspace .ncr-register-grid[data-empty="true"] { grid-template-columns: minmax(0, 1fr); }
+.case-workspace .ncr-register-grid > aside .ncr-record-list { padding: var(--pm-space-1); }
+.case-workspace .ncr-register-grid > aside button[aria-pressed] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
 .ncr-case-row-icon { display: grid; place-items: center; width: 2rem; height: 2rem; color: var(--pm-primary-strong); background: var(--pm-primary-soft); border-radius: var(--pm-radius-lg); }
 .ncr-case-row-copy { display: grid; gap: var(--pm-space-1); }
 .ncr-case-row-copy > strong { font-size: var(--pm-text-sm); line-height: 1.4; }
@@ -86,25 +86,30 @@ button, input, select { font: inherit; }
 .ncr-case-meta :is(.ncr-case-state, .ncr-severity) { padding: .15rem .5rem; border-radius: var(--pm-radius-full); background: var(--pm-surface-muted); font-weight: var(--pm-weight-semibold); }
 .ncr-case-meta .ncr-case-state { color: var(--pm-primary-strong); background: var(--pm-primary-soft); }
 .ncr-case-meta :is(.ncr-severity.major, .ncr-severity.critical) { color: var(--pm-accent-strong); background: var(--pm-accent-soft); }
-.ncr-workspace .ncr-case-back { display: none; }
+.case-workspace .ncr-case-back { display: none; }
 .ncr-case-detail .ncr-detail-heading h3 { font-size: clamp(var(--pm-text-lg), 2.4vw, var(--pm-text-xl)); letter-spacing: -.025em; }
 .ncr-case-detail .ncr-case-priority { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pm-space-2); }
 .ncr-case-priority small { display: block; margin-top: var(--pm-space-1); }
 .ncr-case-priority dd.ncr-overdue { color: var(--pm-danger); }
 .ncr-case-detail h3:focus-visible, .ncr-register-filters summary:focus-visible { outline: 2px solid var(--pm-focus); outline-offset: 2px; }
 .ncr-case-detail .ncr-timeline .ncr-narratives { padding-inline: var(--pm-space-3); }
+.capa-stage-guidance { margin: var(--pm-space-4) 0; padding: var(--pm-space-3); color: var(--pm-text); background: var(--pm-surface-muted); border-inline-start: 3px solid var(--pm-primary); border-radius: var(--pm-radius-lg); font-size: var(--pm-text-sm); }
+.capa-record-jumps { display: flex; flex-wrap: wrap; gap: var(--pm-space-2); }
+.capa-review-decision[data-decision="ineffective"] { color: var(--pm-accent-strong); background: var(--pm-accent-soft); }
+.capa-review-decision[data-decision="effective"] { color: var(--pm-primary-strong); background: var(--pm-primary-soft); }
+.capa-workspace :is(#capa-action-plan, #capa-effectiveness, #capa-traceability, .action-target-record) { scroll-margin-top: 10rem; }
 @media (max-width: 800px) {
-  .qms-active-workspace .ncr-workspace .ncr-workspace-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--pm-space-2); padding-bottom: var(--pm-space-4); }
+  .qms-active-workspace .case-workspace .ncr-workspace-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--pm-space-2); padding-bottom: var(--pm-space-4); }
   .ncr-workspace-heading .eyebrow { display: none; }
   .ncr-workspace-heading > button { min-width: 44px; min-height: 44px; justify-content: center; }
   .ncr-refresh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .ncr-workspace .ncr-toolbar { grid-template-columns: minmax(0, 1fr); gap: var(--pm-space-3); }
-  .ncr-workspace .ncr-toolbar :is(input, select), .ncr-workspace .ncr-editor :is(input, select, textarea, .ncr-form-section) { min-width: 0; }
-  .ncr-workspace .ncr-reference-search { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
-  .ncr-workspace[data-view="register"] .ncr-case-detail,
-  .ncr-workspace[data-view="detail"] :is(.ncr-register-grid > aside, .ncr-register-search, .ncr-create-action) { display: none; }
-  .ncr-workspace .ncr-case-back { display: inline-flex; margin-bottom: var(--pm-space-4); }
-  .ncr-workspace .ncr-record-list button, .ncr-case-detail h3 { scroll-margin-top: 10rem; }
+  .case-workspace .ncr-toolbar { grid-template-columns: minmax(0, 1fr); gap: var(--pm-space-3); }
+  .case-workspace .ncr-toolbar :is(input, select), .case-workspace .ncr-editor :is(input, select, textarea, .ncr-form-section) { min-width: 0; }
+  .case-workspace .ncr-reference-search { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+  .case-workspace[data-view="register"] .ncr-case-detail,
+  .case-workspace[data-view="detail"] :is(.ncr-register-grid > aside, .ncr-register-search, .ncr-create-action) { display: none; }
+  .case-workspace .ncr-case-back { display: inline-flex; margin-bottom: var(--pm-space-4); }
+  .case-workspace .ncr-record-list button, .ncr-case-detail h3 { scroll-margin-top: 10rem; }
 }
 @media (max-width: 440px) {
   .ncr-case-detail .ncr-case-priority { grid-template-columns: repeat(2, minmax(0, 1fr)); }

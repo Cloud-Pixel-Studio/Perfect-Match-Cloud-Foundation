@@ -331,7 +331,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
     || (["investigation", "closed"].includes(target) && selected.containment_required && !selected.containment_completed));
   const effectiveTarget = availableTargets.includes(transitionTarget) && !blocked(transitionTarget) ? transitionTarget : availableTargets.find((target) => !blocked(target)) ?? "";
 
-  return <section className="ncr-panel ncr-workspace" data-view={readingCase && selected && !creating ? "detail" : "register"} aria-labelledby="ncr-heading" aria-busy={loading || busy}>
+  return <section className="ncr-panel case-workspace" data-view={readingCase && selected && !creating ? "detail" : "register"} aria-labelledby="ncr-heading" aria-busy={loading || busy}>
     <div className="workspace-heading ncr-workspace-heading"><div><p className="eyebrow">Quality response</p><h2 id="ncr-heading"><AlertTriangle size={22} aria-hidden="true" /> Nonconformities</h2><p className="workspace-subtitle">Contain issues, investigate causes and document closure.</p></div><button className="secondary-action compact-action" title="Refresh nonconformities" type="button" disabled={loading || busy || !unitId} onClick={() => { setEditing(false); setCreating(false); setRefresh((value) => value + 1); }}><RefreshCw size={16} aria-hidden="true" /><span className="ncr-refresh-label">Refresh nonconformities</span></button></div>
     <fieldset className="ncr-toolbar" disabled={busy}>
       <label>Organization scope<select value={unitId} onChange={(event) => {
