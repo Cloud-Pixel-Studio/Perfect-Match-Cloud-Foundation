@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Interfaz de Workflows, Permisos y bitácora · 30 noviembre 2026
+- Workflows organiza instancias y definiciones en vistas separadas. En móvil, listado y ficha se alternan y devuelven el foco al registro. Las acciones y el historial se cargan para la instancia elegida, con comprobación del registro y de la versión.
+- Permisos usa encabezado y filtros compartidos, con indicación de filtros aplicados. La bitácora prioriza el actor y los cambios de campos. Ante una denegación elimina los datos cargados, incluso durante la paginación.
+- Pasaron 382 unitarias, lint, tipos y compilación. La regresión Chromium registró 44 recorridos aprobados y 5 omitidos con Keycloak real. La revisión final pasó 21 recorridos en Chromium Linux, cinco en macOS y dos móviles en WebKit Linux. Axe y capturas comparadas cubrieron los temas claro y oscuro. Se recuperó la máquina local de pruebas sobre su disco existente.
+- Respaldo cifrado `CP-GOVERNANCE-UX-00-20261130T160807Z` descifrado y cotejado. Rama `codex/governance-workspace-ux` sobre el PR #78. Validación en la demo pendiente.
+
 ## Patrón visual compartido · 30 noviembre 2026
 - Procesos y Auditorías internas comparten encabezado, búsqueda, filas y navegación entre listado y ficha. La ficha prioriza los datos de cada módulo. Móvil conserva el borrador y devuelve el foco al volver al mismo registro.
 - Controles y evidencias, Formación y Control de empresa adoptan el encabezado compartido. Formación distingue sus vistas de la acción de crear un curso. Procesos, Auditorías y Controles descartan respuestas incompatibles con la unidad activa.

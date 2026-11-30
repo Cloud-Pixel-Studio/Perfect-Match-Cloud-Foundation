@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { KeyRound, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   emptyHistoryFilters, grantMatchesFilters, historyContextMatches, matchesGrantCommand,
@@ -8,6 +8,7 @@ import {
   type QMSGrantPage, type QMSHistoryFilters, type QMSHistoryGrant,
 } from "../lib/qms-access-history";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { WorkspaceHeader } from "./workspace-register";
 
 type Member = { id: string; display_name: string; role: string };
 type Unit = { id: string; name: string; code: string; status: string };
@@ -291,17 +292,17 @@ export function QMSAccessWorkspace({ role, userId, tenantId, onAccessDenied }: {
   const updateFilter = (key: keyof QMSHistoryFilters, value: string) => {
     setConfirmId(null); setDraftFilters(current => ({ ...current, [key]: value }));
   };
-  const historyFiltered = Object.entries(filters).some(([key, value]) => key === "status" ? value !== "all" : !!value);
+  const appliedCount = Object.entries(filters).filter(([key, value]) => key === "status" ? value !== "all" : Boolean(value)).length;
+  const historyFiltered = appliedCount > 0;
 
-  return <section className="qms-access-panel" aria-labelledby="qms-access-heading" aria-busy={state === "loading" || busy}>
-    <div className="workspace-heading">
-      <div><p className="eyebrow">People & access</p><h2 id="qms-access-heading">{owner ? "QMS permissions" : "My QMS permissions"}</h2>
-        <p className="workspace-subtitle">Explicit responsibilities for each site, department or team.</p></div>
-      <button className="secondary-action compact-action" aria-label="Refresh QMS access" disabled={busy}
-        onClick={refreshAccess} type="button"><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
-    </div>
-    <p className="qms-access-note"><ShieldCheck size={17} aria-hidden="true" /> Platform roles and purchased seats do not automatically grant QMS approval authority.</p>
-    {notice && <p role="status" className="qms-access-notice">{notice}</p>}
+  return <section className="qms-access-panel case-workspace" aria-labelledby="qms-access-heading" aria-busy={state === "loading" || busy}>
+    <WorkspaceHeader id="qms-access-heading" title={owner ? "QMS permissions" : "My QMS permissions"}
+      icon={<KeyRound size={22} aria-hidden="true" />} description={owner
+        ? "Assign responsibilities by site, department or team and review access history."
+        : "Review your assigned responsibilities and their scope."}
+      refresh={{ label: "Refresh QMS access", disabled: busy, run: refreshAccess }} />
+    <p className="qms-access-note"><ShieldCheck size={17} aria-hidden="true" /> QMS approval requires an explicit responsibility for the scope.</p>
+    {notice && <p role="status" className="workflow-message">{notice}</p>}
     {error && <p role="alert" className="denied-state">{error}{notice && " The saved change remains recorded; the displayed history has not been refreshed."}</p>}
     {blocked && <p className="qms-history-caption">Refresh QMS access before making another change. Check the recorded history to avoid repeating an earlier command.</p>}
     {owner && currentCatalogs && <form aria-label="Grant QMS access" className="qms-access-form" onSubmit={event => { event.preventDefault(); void mutate("grant"); }}>
@@ -326,9 +327,10 @@ export function QMSAccessWorkspace({ role, userId, tenantId, onAccessDenied }: {
         <p>Add an active organization unit and another member before granting access.</p>}
     </form>}
 
-    <div className="qms-permission-history-heading"><h3>Permission history</h3>
-      <p className="qms-history-caption">{owner ? "Company responsibilities and revocations" : "Responsibilities assigned to you"} · Up to 20 records per page</p></div>
-    <form aria-label="Filter permission history" className="qms-permission-filters" onSubmit={event => { event.preventDefault(); applyFilters(draftFilters); }}>
+    <section aria-labelledby="qms-permission-history-heading">
+    <div className="qms-permission-history-heading"><h3 id="qms-permission-history-heading">Permission history</h3>
+      {historyFiltered && <p className="qms-history-caption" aria-live="polite">{appliedCount} {appliedCount === 1 ? "filter" : "filters"} applied</p>}</div>
+    <form aria-label="Filter permission history" className="qms-permission-filters shared-register-toolbar" onSubmit={event => { event.preventDefault(); applyFilters(draftFilters); }}>
       <fieldset disabled={busy}>
         <legend className="visually-hidden">Filter permission history</legend>
         <label htmlFor="qms-history-search">Search permission history<input id="qms-history-search" type="search" maxLength={160}
@@ -374,5 +376,6 @@ export function QMSAccessWorkspace({ role, userId, tenantId, onAccessDenied }: {
       </nav>
     </>}
     <p className="qms-history-caption">Assigned grants apply only while the member, membership, organization and scope remain active. Each QMS workflow checks its required responsibilities separately.</p>
+    </section>
   </section>;
 }
