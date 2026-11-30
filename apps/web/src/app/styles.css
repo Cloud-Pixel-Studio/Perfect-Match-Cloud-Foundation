@@ -52,7 +52,7 @@ button, input, select { font: inherit; }
 .ncr-detail-heading { align-items: flex-start; }
 .ncr-detail-heading h3 { margin: var(--pm-space-2) 0; overflow-wrap: anywhere; }
 .case-workspace .secondary-action { margin-top: 0; }
-.case-workspace .ncr-toolbar { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
+.case-workspace :is(.ncr-toolbar, .risk-toolbar) { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
 .case-workspace .ncr-register-search { grid-template-columns: minmax(0, 1fr) auto; }
 .ncr-register-search > button { align-self: end; }
 .ncr-register-filters { grid-column: 1 / -1; }
@@ -75,9 +75,9 @@ button, input, select { font: inherit; }
 .ncr-register-filters summary > span { color: var(--pm-text-muted); font-size: var(--pm-text-xs); }
 .ncr-register-filters[open] > summary { background: var(--pm-primary-soft); border-color: var(--pm-primary); }
 .ncr-register-filters > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--pm-space-3); padding-top: var(--pm-space-3); }
-.case-workspace .ncr-register-grid[data-empty="true"] { grid-template-columns: minmax(0, 1fr); }
-.case-workspace .ncr-register-grid > aside .ncr-record-list { padding: var(--pm-space-1); }
-.case-workspace .ncr-register-grid > aside button[aria-pressed] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+.case-workspace :is(.ncr-register-grid, .risk-register-grid)[data-empty="true"] { grid-template-columns: minmax(0, 1fr); }
+.case-workspace :is(.ncr-register-grid > aside .ncr-record-list, .risk-register-grid > aside > ul) { padding: var(--pm-space-1); }
+.case-workspace :is(.ncr-register-grid, .risk-register-grid) > aside button[aria-pressed] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
 .ncr-case-row-icon { display: grid; place-items: center; width: 2rem; height: 2rem; color: var(--pm-primary-strong); background: var(--pm-primary-soft); border-radius: var(--pm-radius-lg); }
 .ncr-case-row-copy { display: grid; gap: var(--pm-space-1); }
 .ncr-case-row-copy > strong { font-size: var(--pm-text-sm); line-height: 1.4; }
@@ -87,7 +87,7 @@ button, input, select { font: inherit; }
 .ncr-case-meta .ncr-case-state { color: var(--pm-primary-strong); background: var(--pm-primary-soft); }
 .ncr-case-meta :is(.ncr-severity.major, .ncr-severity.critical) { color: var(--pm-accent-strong); background: var(--pm-accent-soft); }
 .case-workspace .ncr-case-back { display: none; }
-.ncr-case-detail .ncr-detail-heading h3 { font-size: clamp(var(--pm-text-lg), 2.4vw, var(--pm-text-xl)); letter-spacing: -.025em; }
+.ncr-case-detail :is(.ncr-detail-heading, .risk-detail-heading) h3 { font-size: clamp(var(--pm-text-lg), 2.4vw, var(--pm-text-xl)); letter-spacing: -.025em; }
 .ncr-case-detail .ncr-case-priority { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pm-space-2); }
 .ncr-case-priority small { display: block; margin-top: var(--pm-space-1); }
 .ncr-case-priority dd.ncr-overdue { color: var(--pm-danger); }
@@ -103,13 +103,13 @@ button, input, select { font: inherit; }
   .ncr-workspace-heading .eyebrow { display: none; }
   .ncr-workspace-heading > button { min-width: 44px; min-height: 44px; justify-content: center; }
   .ncr-refresh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .case-workspace .ncr-toolbar { grid-template-columns: minmax(0, 1fr); gap: var(--pm-space-3); }
-  .case-workspace .ncr-toolbar :is(input, select), .case-workspace .ncr-editor :is(input, select, textarea, .ncr-form-section) { min-width: 0; }
-  .case-workspace .ncr-reference-search { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+  .case-workspace :is(.ncr-toolbar, .risk-toolbar) { grid-template-columns: minmax(0, 1fr); gap: var(--pm-space-3); }
+  .case-workspace :is(.ncr-toolbar, .risk-toolbar) :is(input, select), .case-workspace :is(.ncr-editor, .risk-editor) :is(input, select, textarea, fieldset, .ncr-form-section) { min-width: 0; }
+  .case-workspace :is(.ncr-reference-search, .risk-reference-search) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
   .case-workspace[data-view="register"] .ncr-case-detail,
-  .case-workspace[data-view="detail"] :is(.ncr-register-grid > aside, .ncr-register-search, .ncr-create-action) { display: none; }
+  .case-workspace[data-view="detail"] :is(.ncr-register-grid > aside, .risk-register-grid > aside, .ncr-register-search, .ncr-create-action, .risk-create-action) { display: none; }
   .case-workspace .ncr-case-back { display: inline-flex; margin-bottom: var(--pm-space-4); }
-  .case-workspace .ncr-record-list button, .ncr-case-detail h3 { scroll-margin-top: 10rem; }
+  .case-workspace :is(.ncr-record-list, .risk-register-grid > aside) button, .ncr-case-detail h3 { scroll-margin-top: 10rem; }
 }
 @media (max-width: 440px) {
   .ncr-case-detail .ncr-case-priority { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -689,6 +689,19 @@ h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; letter-spacing: 0; }
 .risk-score-grid small { color: var(--pm-text-muted); }
 .risk-score-grid strong { font-size: 1.65rem; font-variant-numeric: tabular-nums; }
 .risk-score-grid strong > span { margin-left: var(--pm-space-1); font-size: var(--pm-text-sm); font-weight: normal; color: var(--pm-text-muted); }
+.risk-workspace .risk-residual-score { background: var(--pm-primary-soft); box-shadow: inset 0 0 0 1px var(--pm-primary); }
+.risk-workspace .risk-score-grid, .risk-workspace .risk-metadata.ncr-case-priority { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.risk-workspace .ncr-case-priority > :last-child { grid-column: auto; }
+.risk-workspace .risk-overdue { color: var(--pm-danger); }
+.risk-case-row-score { font-variant-numeric: tabular-nums; }
+.risk-workspace .ncr-case-priority dd { overflow-wrap: anywhere; }
+.risk-workspace .risk-toolbar > label { align-content: start; }
+.risk-workspace .risk-toolbar :is(input, select, button) { min-height: 44px; }
+@media (max-width: 520px) {
+  .risk-workspace .risk-score-grid { gap: var(--pm-space-2); }
+  .risk-workspace .risk-score-grid > div { min-width: 0; padding: var(--pm-space-2) var(--pm-space-3); }
+  .risk-workspace .risk-score-grid strong { font-size: var(--pm-text-xl); }
+}
 .risk-level { justify-self: start; font-size: var(--pm-text-xs); font-weight: var(--pm-weight-semibold); text-transform: capitalize; }
 .risk-level.high, .risk-level.critical { color: var(--pm-danger); }
 .risk-level.low { color: var(--pm-success); }
@@ -1476,6 +1489,7 @@ h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; letter-spacing: 0; }
   margin-top: 0;
   background: color-mix(in srgb, var(--pm-bg) 56%, var(--pm-surface));
 }
+.risk-links > .risk-link-group:only-of-type { grid-column: 1 / -1; }
 @media (min-width: 801px) {
   .ncr-register-grid > aside, .risk-register-grid > aside, .process-list, .document-list {
     position: sticky;
