@@ -38,6 +38,12 @@ autoridad de acceso.
 - Auditorías y Formación comparten la presentación de los selectores de vista.
   La navegación de Formación se distingue visualmente de **Add course**.
   La autoridad de edición y revisión sigue definida por las responsabilidades.
+- Workflows reutiliza los selectores de vista y el patrón de listado y ficha.
+  Las acciones y el historial se cargan al seleccionar la instancia. El editor
+  mantiene los pasos, transiciones y asignaciones junto a la versión que controlan.
+- Permisos y la bitácora usan el encabezado y los filtros compartidos. El
+  historial de permisos muestra los filtros aplicados. En la bitácora, las
+  diferencias se muestran primero y los identificadores se pueden desplegar.
 - Al adoptar el patrón en otro módulo, revisar el estado vacío, la recuperación
   de errores, los controles de solo lectura y el recorrido por teclado. Usar
   datos sintéticos para capturas de móvil, escritorio y temas claro y oscuro.

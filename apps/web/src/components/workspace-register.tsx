@@ -51,8 +51,8 @@ export function RegisterBack({ label, disabled, onBack }: { label: string; disab
   </button>;
 }
 
-export function useRegisterNavigation() {
-  const [detailOpen, setDetailOpen] = useState(false);
+export function useRegisterNavigation(initialDetail = false) {
+  const [detailOpen, setDetailOpen] = useState(initialDetail);
   const heading = useRef<HTMLHeadingElement>(null);
   const registerHeading = useRef<HTMLHeadingElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
