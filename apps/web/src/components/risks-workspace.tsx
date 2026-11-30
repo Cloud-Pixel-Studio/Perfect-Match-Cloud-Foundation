@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartNoAxesCombined, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChartNoAxesCombined, ChevronRight, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RiskLinks } from "./risk-links";
 import { RelatedCAPAs } from "./related-capas";
@@ -29,6 +29,7 @@ const transitions: Record<string, string[]> = {
   action_required: ["monitoring"], monitoring: ["monitoring", "action_required", "closed"], closed: [],
 };
 const label = (value: string) => value.replaceAll("_", " ");
+const overdueLabel = (days: number) => `${days} ${days === 1 ? "day" : "days"} overdue`;
 const dateLabel = (value: string | null) => value ? new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeZone: /^\d{4}-\d{2}-\d{2}$/.test(value) ? "UTC" : undefined,
 }).format(new Date(value)) : "Not recorded";
@@ -40,6 +41,8 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 function errorMessage(cause: unknown) {
+  if (cause instanceof Error && cause.message === "scope") return "The risk register did not match the selected unit.";
+  if (cause instanceof Error && cause.message === "saved-scope") return "The save could not be confirmed for this unit. Refresh the register before retrying.";
   if (cause instanceof Error && ["401", "403"].includes(cause.message)) return "Your access changed. Refresh your permissions or sign in again.";
   if (cause instanceof Error && cause.message === "409") return "The record or its workflow changed. Refresh and review the latest version before trying again.";
   if (cause instanceof Error && cause.message === "422") return "Review the required fields, dates and scores before saving.";
@@ -77,6 +80,7 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
   const [caps, setCaps] = useState<string[]>([]);
   const [rows, setRows] = useState<Risk[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [readingCase, setReadingCase] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
@@ -101,11 +105,14 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
   const epoch = useRef(0);
   const mutation = useRef(0);
   const denied = useRef(onAccessDenied);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
+  const registerSelection = useRef<HTMLButtonElement>(null);
   const canRead = caps.includes("risks.read");
   const canManage = canRead && caps.includes("risks.manage");
   const canReview = canRead && caps.includes("risks.review");
   const canReadProcesses = caps.includes("processes.read");
-  const selected = rows.find((row) => row.id === selectedId);
+  const selected = rows.find((row) => row.id === selectedId && row.unit_id === unitId);
+  const appliedFilterCount = [query.state, query.risk_type].filter(Boolean).length;
 
   useEffect(() => { denied.current = onAccessDenied; }, [onAccessDenied]);
   useEffect(() => {
@@ -124,8 +131,10 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
 
   const invalidate = useCallback(() => {
     ++epoch.current; ++mutation.current;
-    setCaps([]); setRows([]); setSelectedId(""); setCreating(false); setEditing(false);
+    setCaps([]); setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false);
     setProcesses([]); setMembers([]); setMemberNames({}); setProcessNames({}); setError(""); setNotice(""); setLoading(true);
+    setProcessSearch(""); setMemberSearch(""); setProcessOffset(0); setMemberOffset(0); setReferenceBusy(false);
+    setTransitionTarget("");
   }, []);
 
   useEffect(() => {
@@ -134,20 +143,25 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
     if (!unitId) return () => controller.abort();
     const timer = window.setTimeout(() => {
       setLoading(true); setError("");
-      void read<{ capabilities: string[] }>(`/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`, controller.signal).then(async (access) => {
+      void read<{ unit_id: string; capabilities: string[] }>(`/qms-access/effective?unit_id=${encodeURIComponent(unitId)}`, controller.signal).then(async (access) => {
         if (revision !== epoch.current || controller.signal.aborted) return;
+        if (access?.unit_id !== unitId || !Array.isArray(access.capabilities)) throw new Error("scope");
         setCaps(access.capabilities);
-        if (!access.capabilities.includes("risks.read")) { setRows([]); setSelectedId(""); return; }
+        if (!access.capabilities.includes("risks.read")) { setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false); return; }
         const params = new URLSearchParams({ unit_id: unitId, q: query.q, limit: "50", offset: String(query.offset) });
         if (query.state) params.set("state", query.state);
         if (query.risk_type) params.set("risk_type", query.risk_type);
         const data = await read<Risk[]>(`/risks?${params}`, controller.signal);
         if (revision !== epoch.current || controller.signal.aborted) return;
+        if (!Array.isArray(data) || data.some(row => row?.unit_id !== unitId)) throw new Error("scope");
         setRows(data); setSelectedId((current) => data.some((row) => row.id === current) ? current : data[0]?.id ?? "");
       }).catch((cause) => {
         if (revision !== epoch.current || controller.signal.aborted) return;
-        setRows([]); setSelectedId(""); setError(errorMessage(cause));
-        if (cause instanceof Error && ["401", "403"].includes(cause.message)) { setCaps([]); denied.current?.(); }
+        setRows([]); setSelectedId(""); setReadingCase(false); setError(errorMessage(cause));
+        if (cause instanceof Error && ["401", "403", "scope"].includes(cause.message)) {
+          setCaps([]); setCreating(false); setEditing(false);
+          if (cause.message !== "scope") denied.current?.();
+        }
       }).finally(() => { if (revision === epoch.current && !controller.signal.aborted) setLoading(false); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -200,8 +214,10 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
       if (!response.ok) throw new Error(String(response.status));
       const result = await response.json() as Risk;
       if (revision !== epoch.current || attempt !== mutation.current) return;
+      if (result?.unit_id !== unitId) throw new Error("saved-scope");
       setCreating(false); setEditing(false); setSelectedId(result.id);
       if (method === "POST" && path === "/risks") {
+        setReadingCase(true);
         setSearch(result.code); setStateFilter(""); setTypeFilter("");
         setQuery({ q: result.code, state: "", risk_type: "", offset: 0 });
       }
@@ -211,7 +227,9 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
     } catch (cause) {
       if (revision !== epoch.current || attempt !== mutation.current) return;
       setError(errorMessage(cause));
-      if (cause instanceof Error && ["401", "403"].includes(cause.message)) { setCaps([]); setRows([]); setSelectedId(""); denied.current?.(); }
+      if (cause instanceof Error && ["401", "403"].includes(cause.message)) {
+        setCaps([]); setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false); denied.current?.();
+      }
     } finally { if (attempt === mutation.current) setBusy(false); }
   }
 
@@ -234,31 +252,127 @@ export function RisksWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }
     </div>;
   }
 
-  return <section className="risks-panel" aria-labelledby="risks-heading" aria-busy={loading || busy}>
-    <div className="workspace-heading"><div><p className="eyebrow">Process resilience</p><h2 id="risks-heading"><ChartNoAxesCombined aria-hidden="true" size={22} /> Risks & opportunities</h2><p className="workspace-subtitle">Assess exposure, plan a response and keep each review traceable.</p></div><button className="secondary-action compact-action" type="button" disabled={loading || busy || !unitId} onClick={() => { setEditing(false); setRefresh((current) => current + 1); }}><RefreshCw size={16} aria-hidden="true" /> Refresh risks</button></div>
-    <fieldset className="risk-toolbar" disabled={busy}><label>Organization scope<select value={unitId} onChange={(event) => { invalidate(); setUnitId(event.target.value); onUnitChange?.(event.target.value); setSearch(""); setStateFilter(""); setTypeFilter(""); setQuery({ q: "", state: "", risk_type: "", offset: 0 }); }}><option value="">Select a unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
-      {canRead && <form onSubmit={(event) => { event.preventDefault(); setEditing(false); setQuery({ q: search.trim(), state: stateFilter, risk_type: typeFilter, offset: 0 }); }}><label>Find by code or name<input value={search} maxLength={160} onChange={(event) => setSearch(event.target.value)} /></label><label>Status<select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}><option value="">All statuses</option>{states.map((value) => <option key={value} value={value}>{label(value)}</option>)}</select></label><label>Type<select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="">Risks and opportunities</option><option value="risk">Risks</option><option value="opportunity">Opportunities</option></select></label><button className="secondary-action compact-action" type="submit" disabled={loading}>Search risks</button></form>}
+  function openCase(id: string) {
+    if (id !== selectedId) {
+      setSelectedId(id); setEditing(false); setTransitionTarget(""); setError("");
+    }
+    setCreating(false); setReadingCase(true);
+    if (window.matchMedia("(max-width: 800px)").matches) window.requestAnimationFrame(() => detailTitle.current?.focus());
+  }
+
+  function returnToRegister() {
+    setReadingCase(false);
+    window.requestAnimationFrame(() => registerSelection.current?.focus());
+  }
+
+  return <section className="risks-panel case-workspace risk-workspace" data-view={readingCase && selected && !creating ? "detail" : "register"}
+    aria-labelledby="risks-heading" aria-busy={loading || busy}>
+    <div className="workspace-heading ncr-workspace-heading">
+      <div><p className="eyebrow">Process resilience</p><h2 id="risks-heading"><ChartNoAxesCombined aria-hidden="true" size={22} /> Risks &amp; opportunities</h2>
+        <p className="workspace-subtitle">Assess exposure, plan a response and track reviews.</p></div>
+      <button className="secondary-action compact-action" title="Refresh risks" type="button" disabled={loading || busy || !unitId}
+        onClick={() => { setEditing(false); setRefresh(current => current + 1); }}><RefreshCw size={16} aria-hidden="true" /><span className="ncr-refresh-label">Refresh risks</span></button>
+    </div>
+    <fieldset className="risk-toolbar" disabled={busy}>
+      <label>Organization scope<select value={unitId} onChange={event => {
+        const nextUnit = event.target.value;
+        invalidate(); setUnitId(nextUnit); setLoading(Boolean(nextUnit)); onUnitChange?.(nextUnit);
+        setSearch(""); setStateFilter(""); setTypeFilter(""); setQuery({ q: "", state: "", risk_type: "", offset: 0 });
+      }}><option value="">Select a unit</option>{units.map(unit => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
+      {canRead && <form className="ncr-register-search" onSubmit={event => {
+        event.preventDefault(); setReadingCase(false); setCreating(false); setEditing(false);
+        setQuery({ q: search.trim(), state: stateFilter, risk_type: typeFilter, offset: 0 });
+      }}>
+        <label>Find by code or name<input value={search} maxLength={160} onChange={event => setSearch(event.target.value)} /></label>
+        <button className="secondary-action compact-action" type="submit" disabled={loading}>Search risks</button>
+        <details className="ncr-register-filters">
+          <summary><SlidersHorizontal size={16} aria-hidden="true" />Filters{appliedFilterCount > 0 && <span>{appliedFilterCount} applied</span>}</summary>
+          <div>
+            <label>Status<select value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option value="">All statuses</option>{states.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></label>
+            <label>Type<select value={typeFilter} onChange={event => setTypeFilter(event.target.value)}><option value="">Risks and opportunities</option><option value="risk">Risks</option><option value="opportunity">Opportunities</option></select></label>
+          </div>
+        </details>
+      </form>}
     </fieldset>
     {error && <p className="denied-state" role="alert">{error}</p>}{notice && <p className="workflow-message" role="status">{notice}</p>}
-    {loading ? <RecordWorkspaceSkeleton label="Loading risk access and records" /> : !unitId ? <p className="risk-empty">Select an active organization unit.</p> : !canRead ? <p className="risk-empty">No risk read responsibility is assigned for this unit. Contact the organization owner.</p> : <>
-      {canManage && <div className="risk-create-action"><button className="primary-action compact-action" disabled={busy || !canReadProcesses} type="button" onClick={() => { setCreating((value) => !value); setEditing(false); }}><Plus size={16} aria-hidden="true" /> New risk or opportunity</button>{!canReadProcesses && <p className="qms-history-caption">Process read responsibility is needed to register a risk against an active process.</p>}</div>}
-      {creating && canManage && <form className="process-editor risk-editor" onSubmit={(event) => void submitRisk(event)}><h3>Register a risk or opportunity</h3>{referenceSearch()}<fieldset disabled={busy || referenceBusy}><RiskFields members={members} processes={processes} /><button className="primary-action compact-action" type="submit">Register</button><button className="secondary-action compact-action" type="button" onClick={() => setCreating(false)}>Cancel</button></fieldset></form>}
-      <div className="risk-register-grid"><aside aria-label="Risk register"><h3>Register <span>{rows.length}</span></h3>{rows.length ? <ul>{rows.map((row) => <li key={row.id}><button type="button" disabled={busy} aria-pressed={row.id === selectedId} onClick={() => { setSelectedId(row.id); setEditing(false); setTransitionTarget(""); setError(""); }}><span><strong>{row.code}</strong><small>{label(row.state)} · {label(row.risk_type)}</small></span><span>{row.name}</span>{row.is_overdue && <small className="risk-overdue">{row.days_overdue} days overdue</small>}</button></li>)}</ul> : <p className="risk-empty">No records match this scope and search.</p>}<nav className="risk-pagination" aria-label="Risk register pages"><button type="button" disabled={busy || query.offset === 0} onClick={() => { setEditing(false); setQuery({ ...query, offset: Math.max(0, query.offset - 50) }); }}>Previous</button><span>Page {Math.floor(query.offset / 50) + 1}</span><button type="button" disabled={busy || rows.length < 50 || query.offset >= 1_000_000} onClick={() => { setEditing(false); setQuery({ ...query, offset: query.offset + 50 }); }}>Next</button></nav></aside>
-        <div>{selected ? <article className="risk-detail" key={`${selected.id}-${selected.row_version}`}><div className="risk-detail-heading"><div><p className="eyebrow">{selected.code} · {label(selected.risk_type)}</p><h3>{selected.name}</h3></div><span className="process-status">{label(selected.state)}</span></div>
-          <div className="risk-score-grid"><div><small>Initial exposure</small><strong>{selected.initial_score}<span>/25</span></strong><span className={`risk-level ${selected.initial_level}`}>{label(selected.initial_level)}</span></div><div><small>Residual exposure</small><strong>{selected.residual_score}<span>/25</span></strong><span className={`risk-level ${selected.residual_level}`}>{label(selected.residual_level)}</span></div></div>
-          <p className="qms-history-caption">5 × 5 assessment: probability × impact. Low 1–4, moderate 5–9, high 10–15, critical 16–25. Method: {selected.scoring_model}.</p>
-          <p className="control-description">{selected.description}</p><dl className="risk-metadata"><div><dt>Process</dt><dd>{processNames[selected.process_id] ?? "Linked process"}</dd></div><div><dt>Responsible person</dt><dd>{selected.owner_user_id ? (memberNames[selected.owner_user_id] ?? "Assigned member") : "Unassigned"}</dd></div><div><dt>Response</dt><dd>{label(selected.response_strategy)}</dd></div><div><dt>Category</dt><dd>{label(selected.category)}</dd></div><div><dt>Target</dt><dd>{dateLabel(selected.target_date)}</dd></div><div><dt>Next review</dt><dd>{dateLabel(selected.review_date)}</dd></div><div><dt>Assessed</dt><dd>{dateLabel(selected.assessed_at)}</dd></div><div><dt>Last review</dt><dd>{dateLabel(selected.reviewed_at)}</dd></div><div><dt>Closed</dt><dd>{dateLabel(selected.closed_at)}</dd></div></dl>
-          <details className="control-guidance-read"><summary>Assessment and response details</summary><dl>{(["source", "cause", "potential_effect", "benefit", "opportunity_action", "mitigation_plan", "closure_notes"] as const).map((name) => <div key={name}><dt>{label(name)}</dt><dd>{selected[name] || "Not recorded"}</dd></div>)}</dl></details>
-          <RelatedCAPAs key={`capa-${selected.id}-${selected.unit_id}-${selected.process_id}`} origin={{ ...selected, kind: "risk" }} capabilities={caps} disabled={busy || editing || creating} onBusyChange={setBusy}
-            onAccessChanged={() => { invalidate(); setRefresh((value) => value + 1); denied.current?.(); }} />
+    {loading ? <RecordWorkspaceSkeleton label="Loading risk access and records" /> : !unitId
+      ? <p className="risk-empty">Select an active organization unit.</p> : !canRead
+      ? <p className="risk-empty">No risk read responsibility is assigned for this unit. Contact the organization owner.</p> : <>
+      {canManage && <div className="risk-create-action"><button className="primary-action compact-action" disabled={busy || !canReadProcesses}
+        type="button" onClick={() => { setReadingCase(false); setCreating(value => !value); setEditing(false); }}><Plus size={16} aria-hidden="true" /> New risk or opportunity</button>
+        {!canReadProcesses && <p className="qms-history-caption">Process read responsibility is needed to register a risk against an active process.</p>}</div>}
+      {creating && canManage && <form className="process-editor risk-editor" onSubmit={event => void submitRisk(event)}><h3>Register a risk or opportunity</h3>{referenceSearch()}<fieldset disabled={busy || referenceBusy}><RiskFields members={members} processes={processes} /><button className="primary-action compact-action" type="submit">Register</button><button className="secondary-action compact-action" type="button" onClick={() => setCreating(false)}>Cancel</button></fieldset></form>}
+
+      <div className="risk-register-grid" data-empty={!selected}>
+        <aside aria-label="Risk register">
+          <h3>Risk and opportunity register <span>{rows.length}</span></h3>
+          {rows.length ? <ul role="list">{rows.map(row => {
+            const active = row.id === selectedId;
+            return <li key={row.id}><button type="button" ref={active ? registerSelection : undefined} disabled={busy} aria-pressed={active} onClick={() => openCase(row.id)}>
+              <span className="ncr-case-row-icon"><ChartNoAxesCombined size={17} aria-hidden="true" /></span>
+              <span className="ncr-case-row-copy"><small>{row.code}</small><strong>{row.name}</strong>
+                <span className="ncr-case-meta"><span className="ncr-case-state">{label(row.state)}</span><small>{label(row.risk_type)}</small></span>
+                <small className="risk-case-row-score">Residual {row.residual_score}/25 · <span className={`risk-level ${row.residual_level}`}>{label(row.residual_level)}</span></small>
+                {row.is_overdue && <small className="risk-overdue">{overdueLabel(row.days_overdue)}</small>}
+              </span>
+              <ChevronRight className="ncr-case-row-arrow" size={16} aria-hidden="true" />
+            </button></li>;
+          })}</ul> : <p className="risk-empty">No records match this scope and search.</p>}
+          {(query.offset > 0 || rows.length >= 50) && <nav className="risk-pagination" aria-label="Risk register pages">
+            <button type="button" disabled={busy || query.offset === 0} onClick={() => {
+              setReadingCase(false); setEditing(false); setQuery({ ...query, offset: Math.max(0, query.offset - 50) });
+            }}>Previous</button><span>Page {Math.floor(query.offset / 50) + 1}</span>
+            <button type="button" disabled={busy || rows.length < 50 || query.offset >= 1_000_000} onClick={() => {
+              setReadingCase(false); setEditing(false); setQuery({ ...query, offset: query.offset + 50 });
+            }}>Next</button>
+          </nav>}
+        </aside>
+        {selected && <article className="risk-detail ncr-case-detail" key={`${selected.id}-${selected.row_version}`} aria-labelledby="risk-case-title">
+          <button className="secondary-action compact-action ncr-case-back" type="button" disabled={busy} onClick={returnToRegister}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to risk register
+          </button>
+          <div className="risk-detail-heading">
+            <div><p className="eyebrow">{selected.code}</p><h3 ref={detailTitle} id="risk-case-title" tabIndex={-1}>{selected.name}</h3>
+              <div className="ncr-case-meta"><span className="ncr-case-state">{label(selected.state)}</span><span>{label(selected.risk_type)}</span></div>
+            </div>
+            {canManage && selected.state !== "closed" && <button type="button" className="secondary-action compact-action" disabled={busy}
+              onClick={() => setEditing(value => !value)}>{editing ? "Cancel editing" : "Edit assessment"}</button>}
+          </div>
+          <div className="risk-score-grid" role="group" aria-label="Assessment scores">
+            <div><small>{selected.risk_type === "opportunity" ? "Initial score" : "Initial exposure"}</small>
+              <strong>{selected.initial_score}<span>/25</span></strong><span className={`risk-level ${selected.initial_level}`}>{label(selected.initial_level)}</span></div>
+            <div className="risk-residual-score"><small>{selected.risk_type === "opportunity" ? "Residual score" : "Residual exposure"}</small>
+              <strong>{selected.residual_score}<span>/25</span></strong><span className={`risk-level ${selected.residual_level}`}>{label(selected.residual_level)}</span></div>
+          </div>
+          <dl className="risk-metadata ncr-case-priority">
+            <div><dt>Responsible person</dt><dd>{selected.owner_user_id ? memberNames[selected.owner_user_id] ?? "Assigned member" : "Unassigned"}</dd></div>
+            <div><dt>Target date</dt><dd>{dateLabel(selected.target_date)}{selected.is_overdue && <small className="risk-overdue">{overdueLabel(selected.days_overdue)}</small>}</dd></div>
+            <div><dt>Response</dt><dd>{label(selected.response_strategy)}</dd></div>
+            <div><dt>Next review</dt><dd>{dateLabel(selected.review_date)}</dd></div>
+          </dl>
+          {editing && canManage && selected.state !== "closed" && <form className="process-editor risk-editor" onSubmit={event => void submitRisk(event, selected)}>
+            <h4>Edit {selected.code}</h4>{referenceSearch()}<fieldset disabled={busy || referenceBusy}>
+              <RiskFields risk={selected} members={members} processes={processes} /><button className="primary-action compact-action" type="submit">Save assessment</button>
+            </fieldset></form>}
+          <p className="control-description">{selected.description}</p>
+          <details className="control-guidance-read"><summary>Scoring method</summary>
+            <p className="qms-history-caption">5 × 5 assessment: probability × impact. Low 1–4, moderate 5–9, high 10–15, critical 16–25. Method: {selected.scoring_model}.</p></details>
+          <details className="control-guidance-read"><summary>Assessment and response details</summary>
+            <dl>{(["source", "cause", "potential_effect", "benefit", "opportunity_action", "mitigation_plan", "closure_notes"] as const).map(name => <div key={name}><dt>{label(name)}</dt><dd>{selected[name] || "Not recorded"}</dd></div>)}</dl></details>
+          <details className="control-guidance-read"><summary>Record context and review history</summary>
+            <dl className="risk-metadata"><div><dt>Process</dt><dd>{processNames[selected.process_id] ?? "Linked process"}</dd></div><div><dt>Category</dt><dd>{label(selected.category)}</dd></div>
+              <div><dt>Assessed</dt><dd>{dateLabel(selected.assessed_at)}</dd></div>
+              <div><dt>Last review</dt><dd>{dateLabel(selected.reviewed_at)}</dd></div><div><dt>Closed</dt><dd>{dateLabel(selected.closed_at)}</dd></div>
+            </dl></details>
+          <RelatedCAPAs key={`capa-${selected.id}-${selected.unit_id}-${selected.process_id}`} origin={{ ...selected, kind: "risk" }}
+            capabilities={caps} disabled={busy || editing || creating} onBusyChange={setBusy}
+            onAccessChanged={() => { invalidate(); setRefresh(value => value + 1); denied.current?.(); }} />
           <RiskLinks risk={selected} capabilities={caps} disabled={busy || editing} onBusyChange={setBusy}
-            onVersionChange={(version) => setRows((current) => current.map((row) => row.id === selected.id ? { ...row, row_version: version } : row))}
-            onRefresh={() => { setEditing(false); setRefresh((value) => value + 1); }} />
-          {canManage && selected.state !== "closed" && <button type="button" className="secondary-action compact-action" disabled={busy} onClick={() => setEditing((value) => !value)}>{editing ? "Cancel editing" : "Edit assessment"}</button>}
-          {editing && canManage && selected.state !== "closed" && <form className="process-editor risk-editor" onSubmit={(event) => void submitRisk(event, selected)}><h4>Edit {selected.code}</h4>{referenceSearch()}<fieldset disabled={busy || referenceBusy}><RiskFields risk={selected} members={members} processes={processes} /><button className="primary-action compact-action" type="submit">Save assessment</button></fieldset></form>}
+            onVersionChange={version => setRows(current => current.map(row => row.id === selected.id ? { ...row, row_version: version } : row))}
+            onRefresh={() => { setEditing(false); setRefresh(value => value + 1); }} />
           {canReview && selected.state !== "closed" && <form className="risk-transition" onSubmit={(event) => { event.preventDefault(); if (busy) return; const data = new FormData(event.currentTarget); const target = String(data.get("target_state")); void save(`/risks/${selected.id}/transition`, "POST", { expected_version: selected.row_version, target_state: target, decision: data.get("decision"), ...(target === "closed" ? { closure_notes: data.get("closure_notes") } : {}) }); }}><h4>Review and workflow</h4><fieldset disabled={busy}><label>Action<select name="target_state" value={transitionTarget || transitions[selected.state]?.[0] || ""} onChange={(event) => setTransitionTarget(event.target.value)}>{transitions[selected.state]?.map((value) => <option key={value} value={value}>{value === selected.state ? "Record monitoring review" : `Move to ${label(value)}`}</option>)}</select></label><label>Decision<textarea name="decision" required maxLength={500} rows={2} /></label>{(transitionTarget || transitions[selected.state]?.[0]) === "closed" && <label>Closure notes<textarea name="closure_notes" defaultValue={selected.closure_notes} required maxLength={4000} rows={3} /></label>}<button className="secondary-action compact-action" type="submit">Record decision</button></fieldset></form>}
           {selected.state === "closed" && <p className="qms-history-caption">This closed record is preserved for traceability.</p>}
-        </article> : <div className="risk-empty"><strong>Select a record</strong><p>Review its exposure, response and current workflow.</p></div>}</div>
+        </article>}
       </div>
     </>}
   </section>;

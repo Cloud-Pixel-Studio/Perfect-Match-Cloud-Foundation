@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Registro de riesgos y oportunidades · 30 noviembre 2026
+- El registro y el detalle se alternan en móvil y tablet estrecha. En escritorio se ven juntos. La ficha prioriza la puntuación inicial y residual, el responsable, la fecha objetivo, la respuesta y la próxima revisión.
+- El cambio de unidad descarta la selección y el borrador anteriores. La interfaz descarta respuestas que pertenecen a otra unidad y muestra solo las acciones y vínculos habilitados por las responsabilidades vigentes.
+- Pasaron 382 unitarias web, lint, tipos, compilación y 13 recorridos Chromium en Linux. Los tres recorridos nuevos pasaron en macOS y el móvil pasó en WebKit. Axe cubrió claro a 375 px y oscuro a 1280 px. Se verificaron capturas y anchura a 320 y 768 px. Se omitieron cuatro recorridos con Keycloak real.
+- Respaldo cifrado `CP-RISK-UX-00-20261130T151723Z` descifrado y cotejado. Rama `codex/risk-register-ux` sobre el PR #76. Quedan pendientes la validación en la demo y los controles remotos.
+
 ## Registro de acciones correctivas · 30 noviembre 2026
 - El registro y el detalle se alternan en móvil y tablet estrecha. El caso destaca etapa, plazo, origen y método, con accesos al plan, la eficacia y la trazabilidad. La revisión exige elegir un resultado y conserva la decisión y las notas de la misma acción mientras se vuelve al registro.
 - Un enlace directo abre y enfoca la tarea exacta, aunque quede fuera de la página del plan. Cambiar de unidad descarta el destino anterior. Las respuestas cuyo identificador no coincide con la unidad o la acción solicitada se descartan.
