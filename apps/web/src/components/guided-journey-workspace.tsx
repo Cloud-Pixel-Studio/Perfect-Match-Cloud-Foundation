@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowRightLeft, BookOpen, Building2, ChevronRight, ClipboardCheck, FolderInput, Info, Layers3, LockKeyhole, LogIn, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUp, BookOpen, Building2, ChevronDown, ChevronRight, ClipboardCheck, FolderInput, Info, Layers3, List, LockKeyhole, LogIn, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { journeys, observeGuideStep } from "../lib/guided-journeys";
 import { GuideAccessError, loadGuideSnapshot, loadGuideUnits, type GuideResource, type GuideSnapshot, type GuideUnit } from "../lib/guided-journey-data";
@@ -9,7 +9,8 @@ import { QMSProjectPlanner, ProjectStepPlan } from "./qms-project-planner";
 import { QMSContextRegister } from "./qms-context-register";
 import { QualityObjectives } from "./quality-objectives";
 import { ManagementReviews } from "./management-reviews";
-import type { ProjectDetail, ProjectMember } from "../lib/qms-projects";
+import { WorkspaceHeader } from "./workspace-register";
+import type { ProjectDetail, ProjectMember, ProjectStep } from "../lib/qms-projects";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 
 type Props = {
@@ -30,6 +31,22 @@ const workspaceLabels: Partial<Record<WorkspaceId, string>> = {
   processes: "Processes", documents: "Documents", controls: "Controls & evidence", risks: "Risks & opportunities",
   nonconformities: "Nonconformities", capa: "Corrective actions", "internal-audits": "Internal audits",
 };
+const stepStates = {
+  not_started: "Not started",
+  in_progress: "In progress",
+  blocked: "Blocked",
+  reported: "Reported for review",
+  feature_pending: "Feature pending",
+} satisfies Record<ProjectStep["status"], string>;
+const reviewOrder = ["blocked", "in_progress", "not_started"] as const;
+
+function focusHeading(heading: HTMLHeadingElement | null) {
+  if (!heading) return;
+  heading.focus({ preventScroll: true });
+  const topbar = heading.closest(".qms-app-main")?.querySelector(".qms-app-topbar");
+  const offset = (topbar?.getBoundingClientRect().height ?? 0) + 16;
+  window.scrollBy({ top: heading.getBoundingClientRect().top - offset, behavior: "instant" });
+}
 
 function readable(value: string) {
   return value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
@@ -78,12 +95,28 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const updateProject = useCallback((value:ProjectDetail|null) => {setProject(value);projectSelection.current=value?.id??null;},[]);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const detailHeading = useRef<HTMLHeadingElement | null>(null);
+  const guideHeading = useRef<HTMLHeadingElement | null>(null);
+  const registersHeading = useRef<HTMLHeadingElement | null>(null);
+  const stepFocusPending = useRef(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
 
   const journey = journeys.find((item) => item.id === journeyId) ?? journeys[0];
   const step = journey.steps[Math.min(stepIndex, journey.steps.length - 1)];
   const unit = units.find((item) => item.id === unitId);
   const observation = observeGuideStep(step, snapshot);
   const canOpen = Boolean(unit && snapshot && !snapshotLoading && !snapshotError && !accessError && !step.productGap && step.resource && step.workspace && observation.kind === "loaded" && resourceWorkspaces[step.resource] === step.workspace);
+  const plannedSteps = project?.journey_key === journey.id ? project.steps : undefined;
+  const nextState = project?.status === "open" ? reviewOrder.find(state => plannedSteps?.some(item => item.status === state)) : undefined;
+  const nextIndex = nextState ? (plannedSteps?.findIndex(item => item.status === nextState) ?? -1) : -1;
+  const nextStep = journey.steps[nextIndex];
+  const showRegisters = Boolean(unit && !accessError);
+
+  useLayoutEffect(() => {
+    if (stepFocusPending.current) {
+      stepFocusPending.current = false;
+      focusHeading(detailHeading.current);
+    }
+  }, [stepIndex, stepsOpen]);
 
   const invalidateAccess = useCallback((status: number) => {
     snapshotSequence.current += 1;
@@ -189,6 +222,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
     if(project && project.journey_key!==journeys[index].id) return;
     setJourneyId(journeys[index].id);
     setStepIndex(0);
+    setStepsOpen(false);
     if (focus) tabRefs.current[index]?.focus();
   }
 
@@ -205,18 +239,24 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   }
 
   function moveStep(index: number) {
+    if (editingProject) return;
+    if (index === stepIndex && !stepsOpen) {
+      focusHeading(detailHeading.current);
+      return;
+    }
+    stepFocusPending.current = true;
     setStepIndex(index);
-    detailHeading.current?.focus({ preventScroll: true });
-    detailHeading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    setStepsOpen(false);
   }
 
   const observationLabel = observation.kind === "feature_pending" ? "Feature pending" : accessError ? "Access required" : snapshotLoading ? "Checking records…" : snapshotError ? "Could not verify" : observation.kind === "loaded" ? (observation.records.length ? "Records found" : "No records found") : observation.kind === "restricted" ? "Access required" : observation.kind === "unavailable" ? "Could not verify" : observation.kind === "in_register" ? "Review register available" : "Choose a unit";
 
   return <section className="guided-workspace" aria-labelledby="implementation-guide-heading">
-    <header className="guide-heading">
-      <div><p className="eyebrow">A clear path through your quality system</p><h2 id="implementation-guide-heading">Implementation guide</h2><p>Choose your starting point. Follow practical steps, inspect current records and see what needs a separate review.</p></div>
-      <span className="guide-heading-mark"><BookOpen aria-hidden="true" size={26} /></span>
-    </header>
+    <WorkspaceHeader id="implementation-guide-heading" title="Implementation guide" icon={<BookOpen aria-hidden="true" size={22} />}
+      description="Follow your journey, track work in a saved project and review records from the selected unit."
+      action={showRegisters && <button type="button" className="secondary-action compact-action" onClick={() => focusHeading(registersHeading.current)}>
+        Unit registers <ArrowDown aria-hidden="true" size={16} />
+      </button>} />
 
     <div className="guide-scope">
       <div className="guide-unit-control"><label htmlFor="guide-unit">Organizational unit</label><select id="guide-unit" value={unitId} disabled={unitsLoading || Boolean(accessError) || editingProject} onChange={(event) => changeUnit(event.target.value)} aria-describedby="guide-scope-explanation"><option value="">{unitsLoading ? "Loading units…" : "Select a unit"}</option>{units.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></div>
@@ -232,24 +272,53 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
       <a className="primary-action compact-action" href="/api/identity/auth/login"><LogIn aria-hidden="true" size={16} />Sign in again</a>
     </> : <button className="secondary-action compact-action" onClick={reloadAccess} type="button">Reload access</button>}</div></div>}
 
-    {unit && !accessError && <QMSContextRegister key={unitId} scope={projectContext} onEditingChange={setContextEditing} locked={projectEditing || stepEditing || objectiveEditing || managementEditing} />}
-    {unit && !accessError && snapshot?.unitId === unitId && snapshot.canReadContext && <QualityObjectives key={`objectives-${unitId}`} scope={projectContext}
-      onEditingChange={setObjectiveEditing} locked={projectEditing || stepEditing || contextEditing || managementEditing} />}
-    {unit && !accessError && snapshot?.unitId === unitId && snapshot.canReadContext && <ManagementReviews key={`management-${unitId}`} scope={projectContext}
-      onEditingChange={setManagementEditing} locked={projectEditing || stepEditing || contextEditing || objectiveEditing} />}
     {unit && !accessError && <QMSProjectPlanner key={JSON.stringify([tenantId,userId,unitId])} context={projectContext} project={project} onChange={changeProject} onAccessLost={invalidateAccess} onManageChange={setProjectCanManage} onMembersChange={setProjectMembers} onEditingChange={setProjectEditing} locked={stepEditing || contextEditing || objectiveEditing || managementEditing} journeyId={journey.id} />}
     {editingProject && <p className="guide-inline-note" role="status">Save or cancel your draft before changing unit, project or step.</p>}
-    {project && <p className="guide-inline-note">The saved project fixes this journey. Choose “Browse guides without a project” to explore another case.</p>}
-    <div className="guide-case-heading"><h3>What brings you here?</h3><p>Six journeys, built around your starting point.</p></div>
-    <div className="guide-cases" role="tablist" aria-label="QMS journeys">{journeys.map((item, index) => {
-      const Icon = journeyIcons[index] ?? BookOpen;
-      return <button key={item.id} ref={(element) => { tabRefs.current[index] = element; }} id={`guide-tab-${item.id}`} role="tab" disabled={editingProject || Boolean(project && project.journey_key !== item.id)} aria-selected={journey.id === item.id} aria-controls="guide-journey-panel" tabIndex={journey.id === item.id ? 0 : -1} type="button" onClick={() => selectJourney(index)} onKeyDown={(event) => journeyKey(event, index)}><span className="guide-case-icon"><Icon aria-hidden="true" size={19} /></span><strong>{item.title}</strong><span>{item.summary}</span><small>{item.steps.length} guided steps <ChevronRight aria-hidden="true" size={14} /></small></button>;
-    })}</div>
+    {!project && <>
+      <div className="guide-case-heading"><h3>Choose a journey</h3></div>
+      <div className="guide-cases" role="tablist" aria-label="QMS journeys">{journeys.map((item, index) => {
+        const Icon = journeyIcons[index] ?? BookOpen;
+        return <button key={item.id} ref={(element) => { tabRefs.current[index] = element; }} id={`guide-tab-${item.id}`} role="tab"
+          disabled={editingProject} aria-selected={journey.id === item.id} aria-controls="guide-journey-panel" tabIndex={journey.id === item.id ? 0 : -1}
+          type="button" onClick={() => selectJourney(index)} onKeyDown={(event) => journeyKey(event, index)}>
+          <span className="guide-case-icon"><Icon aria-hidden="true" size={19} /></span><strong>{item.title}</strong><span>{item.summary}</span>
+          <small>{item.steps.length} guided steps <ChevronRight aria-hidden="true" size={14} /></small>
+        </button>;
+      })}</div>
+    </>}
 
-    <div id="guide-journey-panel" role="tabpanel" aria-labelledby={`guide-tab-${journey.id}`} className="guide-journey-panel" tabIndex={0}>
-      <div className="guide-journey-heading"><div><p className="eyebrow">Your selected journey</p><h3>{journey.title}</h3><p>{journey.outcome}</p></div><span className="guide-step-counter">Step {stepIndex + 1} of {journey.steps.length}</span></div>
+    <div id="guide-journey-panel" role={project ? "region" : "tabpanel"} aria-labelledby={project ? "guide-journey-heading" : `guide-tab-${journey.id}`} className="guide-journey-panel" tabIndex={project ? undefined : 0}>
+      <div className="guide-journey-heading"><div><h3 id="guide-journey-heading" ref={guideHeading} tabIndex={-1}>{journey.title}</h3><p>{journey.outcome}</p></div><span className="guide-step-counter">Step {stepIndex + 1} of {journey.steps.length}</span></div>
+      {plannedSteps && <section className="guide-project-progress" aria-labelledby="guide-project-progress-heading">
+        <div>
+          <h4 id="guide-project-progress-heading">Project progress</h4>
+          <dl>{Object.entries(stepStates).map(([state, label]) => <div key={state} data-state={state}>
+            <dt>{label}</dt><dd>{plannedSteps.filter(item => item.status === state).length}</dd>
+          </div>)}</dl>
+          <p>Reported work awaits verification. Unit records are shown separately.</p>
+        </div>
+        {nextStep && <div className="guide-next-step">
+          <p>Suggested next step{nextState === "blocked" && " · Blocked"}</p>
+          <button type="button" className="primary-action compact-action" disabled={editingProject} onClick={() => moveStep(nextIndex)}>
+            <span>{nextStep.title}</span><ArrowRight aria-hidden="true" size={16} />
+          </button>
+        </div>}
+      </section>}
       <div className="guide-body">
-        <nav className="guide-step-navigation" aria-label={`${journey.title} steps`}><p className="guide-small-label">Follow the sequence</p><ol>{journey.steps.map((item, index) => <li key={item.id}><button type="button" aria-current={index === stepIndex ? "step" : undefined} disabled={editingProject} onClick={() => moveStep(index)}><span className="guide-step-number" aria-hidden="true">{index + 1}</span><span>{item.title}{item.productGap && <small>{item.unitRegister ? "Project integration pending" : "Feature pending"}</small>}</span>{index === stepIndex && <ChevronRight aria-hidden="true" size={16} />}</button></li>)}</ol><p className="guide-step-note">Steps are guidance. Browsing a step does not mark work as complete.</p></nav>
+        <nav className="guide-step-navigation" aria-label={`${journey.title} steps`}>
+          <p className="guide-small-label">Journey steps</p>
+          <button type="button" className="guide-steps-toggle secondary-action compact-action" aria-expanded={stepsOpen} aria-controls="guide-step-list" onClick={() => setStepsOpen(value => !value)}>
+            <List aria-hidden="true" size={17} />{stepsOpen ? "Hide step list" : "View all steps"}<ChevronDown aria-hidden="true" size={16} />
+          </button>
+          <ol id="guide-step-list" data-open={stepsOpen} role="list">{journey.steps.map((item, index) => {
+            const status = plannedSteps?.[index]?.status;
+            const label = item.productGap ? (item.unitRegister ? "Project integration pending" : "Feature pending") : status && stepStates[status];
+            return <li key={item.id}><button type="button" aria-current={index === stepIndex ? "step" : undefined} disabled={editingProject} onClick={() => moveStep(index)}>
+              <span className="guide-step-number" aria-hidden="true">{index + 1}</span><span>{item.title}{label && <small data-state={status ?? "feature_pending"}>{label}</small>}</span>
+              {index === stepIndex && <ChevronRight aria-hidden="true" size={16} />}
+            </button></li>;
+          })}</ol>
+        </nav>
         <article className="guide-step-detail" aria-labelledby="guide-step-heading">
           <div className="guide-detail-heading"><p className="guide-small-label">Step {stepIndex + 1}</p><h4 id="guide-step-heading" ref={detailHeading} tabIndex={-1}>{step.title}</h4><h5>Why this matters</h5><p>{step.why}</p></div>
           <section className="guide-instructions" aria-labelledby="guide-instructions-heading"><h5 id="guide-instructions-heading">What to do</h5><ol>{step.instructions.map((instruction, index) => <li key={`${step.id}-${index}`}>{instruction}</li>)}</ol></section>
@@ -259,7 +328,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
           {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing && !managementEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && observation.kind !== "feature_pending"}>
             <div className="guide-observation-heading"><h5 id="guide-observation-heading">Current unit observations</h5><span className={`guide-observation-badge${observation.kind === "feature_pending" ? " is-pending" : ""}`}>{observationLabel}</span></div>
-            {observation.kind === "feature_pending" ? <p>{observation.message}</p> : accessError ? <p>Records were cleared. {accessError === 401 ? "Sign in again to verify your session." : "Reload access to verify current responsibilities."}</p> : snapshotLoading ? <p role="status">Checking the selected unit’s current records…</p> : snapshotError ? <p role="status">The snapshot could not be verified. Refresh the snapshot to try again; previous observations have been cleared.</p> : <>
+            {observation.kind === "feature_pending" ? <p>{observation.message}</p> : accessError ? <p>Records were cleared. {accessError === 401 ? "Sign in again to verify your session." : "Reload access to verify current responsibilities."}</p> : snapshotLoading ? <><p role="status">Checking the selected unit’s current records…</p><div className="project-skeleton guide-observation-skeleton" aria-hidden="true"><span /><span /></div></> : snapshotError ? <p role="status">The snapshot could not be verified. Refresh the snapshot to try again; previous observations have been cleared.</p> : <>
               <p>{observation.message}</p>
               {observation.kind === "loaded" && <>
                 {observation.limited && <p className="guide-sample-note">Partial sample: first 50 records only. Counts describe this sample, not the total for this unit.</p>}
@@ -272,5 +341,18 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
         </article>
       </div>
     </div>
+    {showRegisters && <section className="guide-unit-registers" aria-labelledby="guide-unit-registers-heading">
+      <div className="guide-unit-registers-heading">
+        <h3 id="guide-unit-registers-heading" ref={registersHeading} tabIndex={-1}>Unit registers</h3>
+        <button type="button" className="secondary-action compact-action" onClick={() => focusHeading(guideHeading.current)}>
+          Back to journey <ArrowUp aria-hidden="true" size={16} />
+        </button>
+      </div>
+      <QMSContextRegister key={unitId} scope={projectContext} onEditingChange={setContextEditing} locked={projectEditing || stepEditing || objectiveEditing || managementEditing} />
+      {snapshot?.unitId === unitId && snapshot.canReadContext && <>
+        <QualityObjectives key={`objectives-${unitId}`} scope={projectContext} onEditingChange={setObjectiveEditing} locked={projectEditing || stepEditing || contextEditing || managementEditing} />
+        <ManagementReviews key={`management-${unitId}`} scope={projectContext} onEditingChange={setManagementEditing} locked={projectEditing || stepEditing || contextEditing || objectiveEditing} />
+      </>}
+    </section>}
   </section>;
 }

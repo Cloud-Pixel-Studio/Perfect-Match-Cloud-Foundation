@@ -49,6 +49,10 @@ autoridad de acceso.
   de la selección. La búsqueda encuentra unidades en ramas cerradas. La
   ficha de empleado reúne la foto privada, el cargo, la unidad y el acceso a su
   formación. Sus comandos y archivos conservan el alcance de empresa.
+- La Guía de implementación prioriza el paso actual. En móvil, un control abre
+  la secuencia y enfoca el paso al elegirlo. El progreso de un proyecto muestra
+  los estados guardados, distingue lo reportado para revisión y hace visible el
+  siguiente paso sugerido. Los registros de la unidad tienen acceso propio.
 - Al adoptar el patrón en otro módulo, revisar el estado vacío, la recuperación
   de errores, los controles de solo lectura y el recorrido por teclado. Usar
   datos sintéticos para capturas de móvil, escritorio y temas claro y oscuro.

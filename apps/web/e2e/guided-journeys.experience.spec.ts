@@ -142,8 +142,22 @@ for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) 
   await expect(guide.getByRole("tab", { name: /^Improve an existing/ })).toBeFocused();
   await guide.getByRole("tab", { name: /^Improve an existing/ }).press("Control+Home");
   await expect(guide.getByRole("tab", { name: /^Improve an existing/ })).toHaveAttribute("aria-selected", "true");
-  await guide.getByRole("button", { name: "Next step", exact: true }).click();
+  const roadmap = guide.getByRole("navigation", { name: "Improve an existing quality system steps" });
+  if (size.width === 375) {
+    const showSteps = roadmap.getByRole("button", { name: "View all steps" });
+    await expect(showSteps).toHaveAttribute("aria-expanded", "false");
+    await expect(roadmap.getByRole("list")).toBeHidden();
+    await showSteps.press("Enter");
+    const step = roadmap.getByRole("button", { name: /^Assess and authorize the proposed change/ });
+    await step.press("Enter");
+    await expect(showSteps).toHaveAttribute("aria-expanded", "false");
+    await expect(roadmap.getByRole("list")).toBeHidden();
+  } else {
+    await expect(roadmap.getByRole("list")).toBeVisible();
+    await guide.getByRole("button", { name: "Next step", exact: true }).click();
+  }
   const detail = page.locator("#guide-step-heading");
+  await expect(detail).toHaveText("Assess and authorize the proposed change");
   await expect(detail).toBeFocused();
   const headingBounds = await detail.boundingBox();
   const topbarBounds = await page.locator(".qms-app-topbar").boundingBox();

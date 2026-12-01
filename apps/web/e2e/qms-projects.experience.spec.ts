@@ -3,6 +3,8 @@ import { expect,test,type Page } from '@playwright/test';
 import { journeys } from '../src/lib/guided-journeys';
 import type { ProjectDetail } from '../src/lib/qms-projects';
 
+test.use({ locale: 'en-US', timezoneId: 'UTC' });
+
 const tenant='10000000-0000-4000-8000-000000000001',actor='20000000-0000-4000-8000-000000000007',unit='30000000-0000-4000-8000-000000000001',id='40000000-0000-4000-8000-000000000001';
 const now='2026-11-18T12:00:00Z';
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
@@ -38,6 +40,60 @@ async function fixture(page:Page,readOnly=false){
  });return state;
 }
 async function open(page:Page){await page.goto('/#implementation-guide-heading');await page.getByRole('combobox',{name:'Organizational unit',exact:true}).selectOption(unit);await page.getByRole('combobox',{name:'Saved project',exact:true}).selectOption(id);await expect(page.getByRole('heading',{name:'Synthetic saved project',exact:true})).toBeVisible();}
+
+for (const view of [{ width: 375, theme: 'light', name: 'mobile' }, { width: 1280, theme: 'dark', name: 'desktop-dark' }] as const) {
+ test(`the ${view.name} roadmap separates reported work and recommends a blocked step`, async ({ page, browserName }) => {
+  await page.setViewportSize({ width: view.width, height: 900 });
+  await page.emulateMedia({ colorScheme: view.theme });
+  const s = await fixture(page);
+  s.project.steps[0] = { ...s.project.steps[0], status: 'in_progress' };
+  s.project.steps[2] = { ...s.project.steps[2], status: 'blocked', notes: 'Awaiting approved procedures.' };
+  s.project.steps[3] = { ...s.project.steps[3], status: 'reported', notes: 'Evidence to be reviewed.' };
+  await open(page);
+  const guide = page.getByRole('region', { name: 'Implementation guide', exact: true });
+  const journey = guide.getByRole('region', { name: 'Build a QMS from the beginning', exact: true });
+  const progress = journey.getByRole('region', { name: 'Project progress', exact: true });
+  await expect(progress.locator('dl [data-state="reported"] dd')).toHaveText('1');
+  await expect(progress.locator('dl [data-state="blocked"] dd')).toHaveText('1');
+  await expect(progress.getByText('Reported work awaits verification. Unit records are shown separately.')).toBeVisible();
+  await expect(guide.getByRole('tablist', { name: 'QMS journeys' })).toHaveCount(0);
+  const suggested = progress.getByRole('button', { name: 'Prepare controlled information', exact: true });
+  await suggested.press('Enter');
+  await expect(journey.getByRole('heading', { name: 'Prepare controlled information', exact: true })).toBeFocused();
+  await expect(journey.getByText('Step 3 of 8', { exact: true })).toBeVisible();
+  await expect(journey.getByText('Awaiting approved procedures.', { exact: true })).toBeVisible();
+  const scan = await new AxeBuilder({ page }).include('#guide-journey-panel').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+  expect(scan.violations).toEqual([]);
+  await page.evaluate(() => document.fonts.ready);
+  if (browserName === 'chromium') {
+   const chrome = page.locator('.qms-app-topbar, .skip-link');
+   const originalStyles = await chrome.evaluateAll(elements => elements.map((element) => {
+    const style = element.getAttribute('style');
+    (element as HTMLElement).style.position = 'static';
+    if (element.classList.contains('skip-link')) (element as HTMLElement).style.display = 'none';
+    return style;
+   }));
+   const capture = await journey.screenshot({ animations: 'disabled' }).finally(async () => {
+    await chrome.evaluateAll((elements, styles) => elements.forEach((element, index) => {
+     if (styles[index] === null) element.removeAttribute('style');
+     else element.setAttribute('style', styles[index]);
+    }), originalStyles);
+   });
+   expect(capture).toMatchSnapshot(`implementation-roadmap-${view.name}.png`, { maxDiffPixelRatio: 0.02 });
+  }
+
+  if (view.width === 375) await page.setViewportSize({ width: 320, height: 750 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await journey.getByRole('button', { name: 'Update step follow-up', exact: true }).click();
+  await expect(suggested).toBeDisabled();
+  await journey.getByRole('button', { name: 'Cancel step editing', exact: true }).click();
+  await guide.getByRole('button', { name: 'Unit registers', exact: true }).press('Enter');
+  await expect(guide.getByRole('heading', { name: 'Unit registers', exact: true })).toBeFocused();
+  await guide.getByRole('button', { name: 'Back to journey', exact: true }).press('Enter');
+  await expect(journey.getByRole('heading', { name: 'Build a QMS from the beginning', exact: true })).toBeFocused();
+  expect(s.writeCount).toBe(0);
+ });
+}
 
 test('a saved project resumes reported work without marking it verified',async({page})=>{
  const s=await fixture(page);s.exists=false;

@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Guía de implementación · 30 noviembre 2026
+- Seis recorridos con un encabezado compartido. En pantalla estrecha la lista de pasos se abre a demanda y enfoca la ficha debajo de la barra fija. Los registros de unidad tienen acceso directo desde el encabezado.
+- El proyecto guardado muestra progreso por estado, separa lo reportado para revisión de las observaciones de la unidad y sugiere primero atender un bloqueo, luego un paso en curso o uno sin iniciar. La sugerencia no modifica registros. Los proyectos archivados y los borradores conservan sus bloqueos de edición.
+- Pasaron 382 unitarias, lint, tipos y compilación. La regresión con API simulada pasó 51 recorridos en Chromium Linux y 25 en macOS. Tras ajustar la captura se repitieron cuatro recorridos en cada sistema y dos móviles en WebKit Linux. Axe y las capturas cubren claro a 375 px y oscuro a 1280 px. La prueba móvil anterior fallaba por el título tapado y pasó con el nuevo posicionamiento.
+- Respaldo cifrado `CP-IMPLEMENTATION-GUIDE-UX-00-20261201T005754Z` descifrado y cotejado. Rama `codex/implementation-guide-ux` sobre el PR #80. Validación con autenticación real en la demo pendiente.
+
 ## Interfaz de Organización y directorio de empleados · 30 noviembre 2026
 - Organización comparte el patrón de listado y ficha. El árbol se puede expandir con teclado, y la búsqueda encuentra unidades aunque su rama esté cerrada. La ficha muestra la jerarquía y las asignaciones de la unidad seleccionada. Crear, editar, mover y asignar conservan la autorización vigente. Para archivar se comprueban las unidades hijas y las asignaciones activas.
 - El directorio prioriza foto privada, nombre, cargo y unidad. En móvil la ficha alterna con el listado, devuelve el foco y conserva el borrador de edición. La formación del empleado se abre desde su ficha.
