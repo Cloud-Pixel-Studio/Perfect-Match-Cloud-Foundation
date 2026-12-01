@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Interfaz de Organización y directorio de empleados · 30 noviembre 2026
+- Organización comparte el patrón de listado y ficha. El árbol se puede expandir con teclado, y la búsqueda encuentra unidades aunque su rama esté cerrada. La ficha muestra la jerarquía y las asignaciones de la unidad seleccionada. Crear, editar, mover y asignar conservan la autorización vigente. Para archivar se comprueban las unidades hijas y las asignaciones activas.
+- El directorio prioriza foto privada, nombre, cargo y unidad. En móvil la ficha alterna con el listado, devuelve el foco y conserva el borrador de edición. La formación del empleado se abre desde su ficha.
+- Pasaron 382 pruebas unitarias, lint, tipos y compilación. La regresión Chromium en Linux registró 33 recorridos aprobados y dos omitidos que requieren autenticación real. Se corrigió la carga del retrato detectada en WebKit y pasaron sus dos recorridos. Las capturas y Axe cubren la ficha clara a 375 px y la estructura oscura a 1280 px.
+- Respaldo cifrado `CP-ORGANIZATION-UX-00-20261201T002759Z` descifrado y cotejado, incluido el archivo local de instrucciones sin seguimiento. Rama `codex/company-directory-ux` sobre el PR #79. Validación en la demo pendiente.
+
 ## Interfaz de Workflows, Permisos y bitácora · 30 noviembre 2026
 - Workflows organiza instancias y definiciones en vistas separadas. En móvil, listado y ficha se alternan y devuelven el foco al registro. Las acciones y el historial se cargan para la instancia elegida, con comprobación del registro y de la versión.
 - Permisos usa encabezado y filtros compartidos, con indicación de filtros aplicados. La bitácora prioriza el actor y los cambios de campos. Ante una denegación elimina los datos cargados, incluso durante la paginación.

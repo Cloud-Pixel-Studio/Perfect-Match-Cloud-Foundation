@@ -1,9 +1,11 @@
 "use client";
 
-import { Building2, Plus, UserRound, UsersRound } from "lucide-react";
+import { Plus, UserRound, UsersRound } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { employeePhotoUploadLimit } from "../lib/identity-path";
+import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { RegisterBack, RegisterEntry, RegisterSearch, WorkspaceHeader, useRegisterNavigation } from "./workspace-register";
 
 type Employee = {
   id: string; tenant_id: string; unit_id: string; full_name: string; job_title: string;
@@ -38,7 +40,7 @@ function EmployeePortrait({ path, name }: { path: string; name: string }) {
   const [unavailable, setUnavailable] = useState(false);
   return <span className="cc-avatar cc-avatar-portrait">
     {unavailable ? <UserRound size={38} aria-hidden="true" /> :
-      <Image src={api + path} alt={`Portrait of ${name}`} width={96} height={96} unoptimized
+      <Image src={api + path} alt={`Portrait of ${name}`} width={96} height={96} loading="eager" unoptimized
         onError={() => setUnavailable(true)} />}
   </span>;
 }
@@ -47,12 +49,14 @@ export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
   tenantId: string; company: string; onOpenTraining: (id: string) => void;
 }) {
   const [query, setQuery] = useState({ search: "", includeArchived: false, offset: 0, revision: 0 });
+  const [search, setSearch] = useState("");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [selectedId, selectEmployee] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ employee: Employee | null } | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const { detailOpen, setDetailOpen, heading, registerHeading, entry, create, openDetail, returnToRegister, returnFromCreate } = useRegisterNavigation();
   const mutation = useRef<AbortController | null>(null);
   const path = `/employees/${tenantId}`;
   const params = new URLSearchParams({
@@ -66,6 +70,7 @@ export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
   const activeUnits = units.filter(unit => unit.status === "active");
   const selected = employees.find(item => item.id === selectedId) ?? employees[0] ?? null;
   const unit = units.find(item => item.id === selected?.unit_id);
+  const creating = editor !== null && editor.employee === null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,6 +116,7 @@ export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
       if (controller.signal.aborted) return;
       selectEmployee(saved.id);
       setEditor(null);
+      if (saved.status === "archived" && !query.includeArchived) setDetailOpen(false);
       setNotice(success);
       setQuery(previous => ({ ...previous, offset: photoChange ? previous.offset : 0, revision: previous.revision + 1 }));
     } catch (cause) {
@@ -118,6 +124,7 @@ export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
       const contextChanged = cause === 401 || cause === 403 || cause === 409;
       if (contextChanged) {
         setEditor(null);
+        setDetailOpen(false);
         setQuery(previous => ({ ...previous, revision: previous.revision + 1 }));
       }
       if (contextChanged) setError("The change could not be confirmed. Review the refreshed directory before trying again.");
@@ -164,25 +171,7 @@ export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
     }
   }
 
-  return <section className="cc-workspace" aria-labelledby="employees-heading">
-    <header className="cc-workspace-header">
-      <span className="cc-icon"><UsersRound size={24} aria-hidden="true" /></span>
-      <div><p className="cc-overline">{company}</p><h2 id="employees-heading">Employee directory</h2>
-        <p>Manage employee profiles and the teams they belong to.</p></div>
-      <button className="cc-primary" type="button" disabled={!activeUnits.length || saving || !!editor}
-        onClick={() => { setError(""); setNotice(""); setEditor({ employee: null }); }}>
-        <Plus size={18} aria-hidden="true" /> Add employee
-      </button>
-    </header>
-    {notice && <p className="cc-notice" role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
-    {!current && <div className="cc-card" role="status" aria-busy="true">Loading employee profiles…</div>}
-    {current?.error && <div className="cc-card cc-form"><p role="alert">{current.error}</p>
-      <button type="button" className="cc-secondary" onClick={() => setQuery(previous => ({ ...previous, revision: previous.revision + 1 }))}>Retry</button>
-    </div>}
-    {current?.page && !activeUnits.length && <p>Add an active unit in Organization before creating a profile.</p>}
-    {editor && current?.page && <form className="cc-card cc-form" onSubmit={submit} aria-label={editor.employee ? "Edit employee" : "New employee"}>
-      <h3>{editor.employee ? "Edit employee" : "New employee"}</h3>
+  const profileEditor = editor && current?.page && <form className="cc-form directory-editor" onSubmit={submit} aria-label={editor.employee ? "Edit employee" : "New employee"}>
       <div className="cc-form-grid">
         <label>Full name<input required maxLength={160} name="full_name" defaultValue={editor.employee?.full_name} disabled={saving} /></label>
         <label>Job title<input required maxLength={160} name="job_title" defaultValue={editor.employee?.job_title} disabled={saving} /></label>
@@ -192,74 +181,117 @@ export function EmployeesWorkspace({ tenantId, company, onOpenTraining }: {
           {activeUnits.map(item => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}
         </select></label>
       </div>
-      <div className="cc-actions"><button className="cc-primary" type="submit" disabled={saving}>Save profile</button>
-        <button className="cc-secondary" type="button" disabled={saving} onClick={() => { setEditor(null); setError(""); }}>Cancel</button></div>
-    </form>}
-    <div className="cc-split cc-employee-workspace-grid">
-      <section className="cc-card" aria-labelledby="employee-list-heading">
-        <h3 id="employee-list-heading">Browse employees</h3>
-        <form className="cc-form" onSubmit={event => {
-          event.preventDefault();
-          const search = String(new FormData(event.currentTarget).get("search")).trim();
-          setQuery(previous => ({ ...previous, search, offset: 0 }));
-        }}>
-          <label>Search by name or job title<input name="search" type="search" maxLength={120} disabled={saving || !!editor} /></label>
-          <div className="cc-actions"><button type="submit" className="cc-secondary" disabled={saving || !!editor}>Search</button>
-            <label className="cc-directory-check"><input type="checkbox" checked={query.includeArchived} disabled={saving || !!editor}
-              onChange={event => setQuery({ ...query, includeArchived: event.target.checked, offset: 0 })} /> Include archived</label></div>
-        </form>
-        {employees.length > 0 && <ul className="cc-person-list">{employees.map(row => <li key={row.id}>
-          <button type="button" className="cc-pick" aria-pressed={row.id === selected?.id} disabled={saving || !!editor}
-            onClick={() => selectEmployee(row.id)}>
-            <span className="cc-avatar"><UserRound size={18} aria-hidden="true" /></span>
-            <span><strong>{row.full_name}</strong><small>{row.job_title}{row.status === "archived" && " · Archived"}</small></span>
-          </button>
-        </li>)}</ul>}
-        {current?.page && !employees.length && <p>{query.search ? "No employees match this search." : "No employees in this view."}</p>}
-        {(query.offset > 0 || current?.page?.has_more) && <nav className="cc-actions" aria-label="Employee directory pages">
-          <button type="button" className="cc-secondary" disabled={query.offset === 0 || saving || !!editor}
-            onClick={() => setQuery({ ...query, offset: query.offset - pageSize })}>Previous</button>
-          <button type="button" className="cc-secondary" disabled={!current?.page?.has_more || query.offset + pageSize > 100000 || saving || !!editor}
-            onClick={() => setQuery({ ...query, offset: query.offset + pageSize })}>Next</button>
-        </nav>}
-      </section>
-      {selected && <section className="cc-card cc-form" aria-labelledby="employee-live-profile">
-        <header className="cc-employee-identity">
-          {selected.has_portrait ? <EmployeePortrait key={`${selected.id}:${selected.row_version}`}
-            path={`${path}/${selected.id}/photo?v=${selected.row_version}`} name={selected.full_name} /> :
-            <span className="cc-avatar cc-avatar-portrait"><UserRound size={38} aria-hidden="true" /></span>}
-          <div><span className="cc-chip">{formatStatus(selected)}</span>
-            <h3 id="employee-live-profile">{selected.full_name}</h3><p>{selected.job_title}</p></div>
-        </header>
-        <dl className="cc-facts"><div><dt><Building2 size={14} aria-hidden="true" /> Organization unit</dt>
-          <dd>{unit?.name ?? "Unavailable"}{unit?.status === "archived" && " (archived)"}</dd></div></dl>
-        {selected.status === "active" && <form className="cc-form" key={`${selected.id}:${selected.row_version}`}
-          aria-label="Profile photo" onSubmit={event => savePortrait(event, selected)}>
-          <label>{selected.has_portrait ? "Replace profile photo" : "Choose profile photo"}
-            <input type="file" name="portrait" accept="image/jpeg,image/png" required
-              aria-describedby="employee-portrait-guide" disabled={saving || !!editor} />
-          </label>
-          <small id="employee-portrait-guide">JPG or PNG up to 2 MB.</small>
-          <div className="cc-actions">
-            <button type="submit" className="cc-secondary" disabled={saving || !!editor}>Save photo</button>
-            {selected.has_portrait && <button type="button" className="cc-secondary" disabled={saving || !!editor}
-              onClick={() => void save(`/${selected.id}/photo?expected_version=${selected.row_version}`, "DELETE", null, "Profile photo removed.")}>Remove photo</button>}
-          </div>
-        </form>}
-        <div className="cc-actions">
-          <button type="button" className="cc-secondary" disabled={saving || !!editor}
-            onClick={() => onOpenTraining(selected.id)}>View training</button>
-          {selected.status === "active" && <button type="button" className="cc-primary" disabled={saving || !!editor || !activeUnits.length}
-            onClick={() => { setError(""); setNotice(""); setEditor({ employee: selected }); }}>Edit profile</button>}
-          <button type="button" className="cc-secondary" disabled={saving || !!editor || (selected.status === "archived" && unit?.status !== "active")}
-            onClick={() => {
-              const archived = selected.status === "archived";
-              void save(`/${selected.id}/${archived ? "restore" : "archive"}`, "POST", { expected_version: selected.row_version },
-                archived ? "Employee profile restored." : "Employee profile archived.");
-            }}>{selected.status === "archived" ? "Restore employee" : "Archive employee"}</button>
+      <div className="cc-actions"><button className="primary-action compact-action" type="submit" disabled={saving}>Save profile</button>
+        <button className="secondary-action compact-action" type="button" disabled={saving} onClick={() => { const wasCreating = creating;
+          setEditor(null); setError("");
+          if (wasCreating) returnFromCreate(); else heading.current?.focus(); }}>Cancel</button></div>
+    </form>;
+
+  return <section className="cc-workspace case-workspace shared-record-workspace employee-register"
+    data-view={detailOpen && (creating || selected) ? "detail" : "register"} aria-labelledby="employees-heading" aria-busy={!current || saving}>
+    <WorkspaceHeader id="employees-heading" title="Employee directory" icon={<UsersRound size={22} aria-hidden="true" />}
+      context={company} description="Find employee profiles, organization units and training."
+      refresh={{ label: "Refresh employee directory", disabled: saving || !!editor || !current, run: () => {
+        setNotice(""); setError(""); setQuery(previous => ({ ...previous, revision: previous.revision + 1 }));
+      } }} />
+    {notice && <p className="workflow-message" role="status">{notice}</p>}
+    {error && <p className="denied-state" role="alert">{error}</p>}
+    {current?.error && <p className="denied-state" role="alert">{current.error}</p>}
+    {!current && <RecordWorkspaceSkeleton label="Loading employee profiles" />}
+    {current?.page && <>
+      <div className="shared-register-toolbar directory-toolbar">
+        <div className="shared-register-tools">
+          <RegisterSearch label="Search by name or job title" name="Find employees" value={search} onChange={setSearch}
+            maxLength={120} disabled={saving || !!editor}
+            onSearch={() => {
+              setDetailOpen(false);
+              setQuery(previous => ({ ...previous, search: search.trim(), offset: 0 }));
+            }} />
+          <button ref={create} className="primary-action compact-action" type="button" disabled={!activeUnits.length || saving || (!!editor && !creating)} onClick={() => {
+            if (!creating) { setEditor({ employee: null }); setError(""); setNotice(""); }
+            openDetail();
+          }}><Plus size={16} aria-hidden="true" /> Add employee</button>
         </div>
-        {selected.status === "archived" && unit?.status === "archived" && <p>Restore the organization unit before restoring this employee.</p>}
-      </section>}
-    </div>
+        <label className="directory-archive-filter"><input type="checkbox" checked={query.includeArchived} disabled={saving || !!editor}
+          onChange={event => {
+            setDetailOpen(false);
+            setQuery(previous => ({ ...previous, includeArchived: event.target.checked, offset: 0 }));
+          }} /> Include archived</label>
+      </div>
+      {!activeUnits.length && <p className="qms-history-caption">Add an active unit in Organization before creating a profile.</p>}
+      <div className="ncr-register-grid shared-record-grid" data-empty={!selected && !creating}>
+        <aside className="shared-register-list" aria-label="Browse employees">
+          <h3 ref={registerHeading} tabIndex={-1}>Employees <span>{employees.length} on this page</span></h3>
+          {employees.length ? <ul className="ncr-record-list" role="list">{employees.map(row => {
+            const active = row.id === selected?.id && !creating;
+            return <li key={row.id}><RegisterEntry title={row.full_name} code={units.find(item => item.id === row.unit_id)?.name ?? "Organization unit unavailable"}
+              state={formatStatus(row)} detail={row.job_title} icon={<UserRound size={17} aria-hidden="true" />} active={active}
+              entryRef={active ? entry : undefined} disabled={saving || (!!editor && editor.employee?.id !== row.id)}
+              select={() => {
+                selectEmployee(row.id); setError(""); setNotice(""); openDetail();
+              }} /></li>;
+          })}</ul> : <p className="ncr-empty">{query.search ? "No employees match this search." : "No employees in this view."}</p>}
+          {(query.offset > 0 || current.page.has_more) && <nav className="ncr-pagination" aria-label="Employee directory pages">
+            <button type="button" className="secondary-action compact-action" disabled={query.offset === 0 || saving || !!editor}
+              onClick={() => {
+                setDetailOpen(false); setQuery({ ...query, offset: query.offset - pageSize });
+              }}>Previous</button>
+            <button type="button" className="secondary-action compact-action" disabled={!current.page.has_more || query.offset + pageSize > 100000 || saving || !!editor}
+              onClick={() => {
+                setDetailOpen(false); setQuery({ ...query, offset: query.offset + pageSize });
+              }}>Next</button>
+          </nav>}
+        </aside>
+        {creating ? <section className="ncr-detail ncr-case-detail shared-register-detail" aria-labelledby="employee-live-profile">
+          <RegisterBack label="Back to employee directory" disabled={saving} onBack={returnFromCreate} />
+          <div className="ncr-detail-heading"><h3 id="employee-live-profile" ref={heading} tabIndex={-1}>New employee</h3></div>
+          {profileEditor}
+        </section> : selected && <section className="ncr-detail ncr-case-detail shared-register-detail" aria-labelledby="employee-live-profile"
+          onFocusCapture={() => { if (!detailOpen) setDetailOpen(true); }}>
+          <RegisterBack label="Back to employee directory" disabled={saving} onBack={returnToRegister} />
+          <header className="cc-employee-identity">
+            {selected.has_portrait ? <EmployeePortrait key={`${selected.id}:${selected.row_version}`}
+              path={`${path}/${selected.id}/photo?v=${selected.row_version}`} name={selected.full_name} /> :
+              <span className="cc-avatar cc-avatar-portrait"><UserRound size={38} aria-hidden="true" /></span>}
+            <div><span className="cc-chip">{formatStatus(selected)}</span>
+              <h3 id="employee-live-profile" ref={heading} tabIndex={-1}>{selected.full_name}</h3><p>{selected.job_title}</p></div>
+          </header>
+          <dl className="ncr-metadata"><div><dt>Organization unit</dt>
+            <dd>{unit?.name ?? "Unavailable"}{unit?.status === "archived" && " (archived)"}</dd></div>
+            <div><dt>Unit code</dt><dd>{unit?.code ?? "Unavailable"}</dd></div>
+          </dl>
+          <div className="directory-actions">
+            {selected.status === "active" && !editor && <button type="button" className="primary-action compact-action" disabled={saving || !activeUnits.length}
+              onClick={() => { setError(""); setNotice(""); setEditor({ employee: selected }); }}>Edit profile</button>}
+            <button type="button" className="secondary-action compact-action" disabled={saving || !!editor}
+              onClick={() => onOpenTraining(selected.id)}>View training</button>
+          </div>
+          {profileEditor}
+          {selected.status === "active" && !editor && <section className="ncr-read-section" aria-labelledby="employee-photo-heading">
+            <h4 id="employee-photo-heading">Profile photo</h4>
+            <form className="cc-form" key={`${selected.id}:${selected.row_version}`} aria-label="Profile photo" onSubmit={event => savePortrait(event, selected)}>
+              <label>{selected.has_portrait ? "Replace profile photo" : "Choose profile photo"}
+                <input type="file" name="portrait" accept="image/jpeg,image/png" required aria-describedby="employee-portrait-guide" disabled={saving} />
+              </label>
+              <small id="employee-portrait-guide">JPG or PNG up to 2 MB.</small>
+              <div className="directory-actions">
+                <button type="submit" className="secondary-action compact-action" disabled={saving}>Save photo</button>
+                {selected.has_portrait && <button type="button" className="secondary-action compact-action" disabled={saving}
+                  onClick={() => void save(`/${selected.id}/photo?expected_version=${selected.row_version}`, "DELETE", null, "Profile photo removed.")}>Remove photo</button>}
+              </div>
+            </form>
+          </section>}
+          {!editor && <section className="ncr-read-section" aria-label="Profile status">
+            {selected.status === "archived" && unit?.status === "archived" && <p>Restore the organization unit before restoring this employee.</p>}
+            <button type="button" className="secondary-action compact-action"
+              disabled={saving || (selected.status === "archived" && unit?.status !== "active")} onClick={() => {
+                const archived = selected.status === "archived";
+                void save(`/${selected.id}/${archived ? "restore" : "archive"}`, "POST", { expected_version: selected.row_version },
+                  archived ? "Employee profile restored." : "Employee profile archived.");
+              }}>{selected.status === "archived" ? "Restore employee" : "Archive employee"}</button>
+          </section>}
+        </section>}
+      </div>
+    </>}
   </section>;
 }
