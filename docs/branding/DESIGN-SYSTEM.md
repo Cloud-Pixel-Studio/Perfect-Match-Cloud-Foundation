@@ -44,6 +44,11 @@ autoridad de acceso.
 - Permisos y la bitácora usan el encabezado y los filtros compartidos. El
   historial de permisos muestra los filtros aplicados. En la bitácora, las
   diferencias se muestran primero y los identificadores se pueden desplegar.
+- Organización y Directorio de empleados usan el encabezado, el buscador y
+  la ficha adaptable. El árbol mantiene controles de expansión independientes
+  de la selección. La búsqueda encuentra unidades en ramas cerradas. La
+  ficha de empleado reúne la foto privada, el cargo, la unidad y el acceso a su
+  formación. Sus comandos y archivos conservan el alcance de empresa.
 - Al adoptar el patrón en otro módulo, revisar el estado vacío, la recuperación
   de errores, los controles de solo lectura y el recorrido por teclado. Usar
   datos sintéticos para capturas de móvil, escritorio y temas claro y oscuro.

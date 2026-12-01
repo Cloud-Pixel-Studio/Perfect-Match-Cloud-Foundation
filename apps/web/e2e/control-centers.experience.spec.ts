@@ -193,12 +193,14 @@ test("company administration saves employee profiles and rejects an unexpected c
   await expect(profile.getByText("Active", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("authenticated-employee-directory.png") });
   await page.setViewportSize({ width: 375, height: 812 });
+  const rowButton = page.getByRole("complementary", { name: "Browse employees" }).getByRole("button", { name: /Ana Montes/ });
+  if (await rowButton.isVisible()) await rowButton.click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(376);
   const a11y = await new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(a11y.violations).toEqual([]);
   await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator('.cc-workspace .cc-pick[aria-pressed="true"] strong')).toHaveCSS("color", "rgb(106, 210, 202)");
+  await expect(page.locator('.employee-register .shared-register-entry[aria-pressed="true"] strong')).toHaveCSS("color", "rgb(106, 210, 202)");
   const darkA11y = await new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(darkA11y.violations).toEqual([]);
   await profile.screenshot({ path: info.outputPath("authenticated-employee-mobile.png") });
@@ -252,6 +254,8 @@ test("the company profile uploads and displays a private employee portrait", asy
     return route.fulfill({ headers, json: profile });
   });
   await page.goto("/#employees-heading");
+  const rowButton = page.getByRole("complementary", { name: "Browse employees" }).getByRole("button", { name: /Elena Cruz/ });
+  await rowButton.click();
   const panel = page.getByRole("region", { name: "Elena Cruz" });
   await panel.getByLabel("Choose profile photo").setInputFiles({ name: "employee.jpg", mimeType: "image/jpeg", buffer: portrait });
   await panel.getByRole("button", { name: "Save photo" }).click();
@@ -259,12 +263,13 @@ test("the company profile uploads and displays a private employee portrait", asy
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await page.reload();
+  await rowButton.click();
   await expect(image).toBeVisible();
   const scan = () => new AxeBuilder({ page }).include(".cc-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect((await scan()).violations).toEqual([]);
   await page.getByRole("checkbox", { name: "Use dark theme" }).press("Space");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator('.cc-workspace .cc-pick[aria-pressed="true"] strong')).toHaveCSS("color", "rgb(106, 210, 202)");
+  await expect(page.locator('.employee-register .shared-register-entry[aria-pressed="true"] strong')).toHaveCSS("color", "rgb(106, 210, 202)");
   expect((await scan()).violations).toEqual([]);
   await panel.screenshot({ path: info.outputPath("employee-private-portrait-mobile.png") });
   await panel.getByRole("button", { name: "Remove photo" }).click();
@@ -342,6 +347,7 @@ test("company training assigns a course and records completion from an employee 
   await assign.getByRole("button", { name: "Assign course" }).click();
   await expect(page.getByText("Training assigned.", { exact: true })).toBeVisible();
   await page.goto("/#employees-heading");
+  await page.getByRole("complementary", { name: "Browse employees" }).getByRole("button", { name: /Elena Cruz/ }).click();
   await page.getByRole("button", { name: "View training" }).click();
   await expect.poll(() => employeeFilter).toBe(employeeId);
   const records = page.getByRole("region", { name: "Employee assignments" });

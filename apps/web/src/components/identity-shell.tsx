@@ -323,7 +323,8 @@ export function IdentityShell() {
             tenantId={current.id} company={current.name} initialEmployeeId={activeTarget?.source === "employee_training" ? activeTarget.recordId : undefined} />}
           {presentedModule === "company-storage" && <CompanyStorageWorkspace key={`storage-${identity.id}-${current.id}-${current.role}`} tenantId={current.id} company={current.name} />}
           {presentedModule === "implementation-guide" && <GuidedJourneyWorkspace key={`guide-${identity.id}-${current.id}-${current.role}`} tenantId={current.id} userId={identity.id} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onNavigate={navigateWorkspace} onDraftChange={onGuideDraftChange} />}
-          {presentedModule === "organization" && <OrganizationWorkspace key={`organization-${current.id}-${current.role}`} role={current.role} />}
+          {presentedModule === "organization" && <OrganizationWorkspace key={`organization-${identity.id}-${current.id}-${current.role}`}
+            role={current.role} tenantId={current.id} company={current.name} />}
           {presentedModule === "permissions" && <QMSAccessWorkspace key={`qms-access-${current.id}-${current.role}`} role={current.role} userId={identity.id} tenantId={current.id} onAccessDenied={() => void loadIdentity()} />}
           {presentedModule === "processes" && <ProcessWorkspace key={`processes-${current.id}-${current.role}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} />}
           {presentedModule === "customer-requirements" && <CustomerRequirementsWorkspace

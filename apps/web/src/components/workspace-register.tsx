@@ -17,9 +17,9 @@ export function WorkspaceHeader({ id, title, description, icon, refresh, action,
   </header>;
 }
 
-export function RegisterSearch({ label, value, onChange, onSearch, disabled, name }: {
+export function RegisterSearch({ label, value, onChange, onSearch, disabled, name, maxLength = 160 }: {
   label: string; value: string; onChange: (value: string) => void;
-  onSearch: () => void; disabled?: boolean; name: string;
+  onSearch: () => void; disabled?: boolean; name: string; maxLength?: number;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -27,7 +27,7 @@ export function RegisterSearch({ label, value, onChange, onSearch, disabled, nam
   }
 
   return <form className="shared-register-search" aria-label={name} onSubmit={submit}>
-    <label>{label}<input maxLength={160} value={value} onChange={event => onChange(event.target.value)} disabled={disabled} /></label>
+    <label>{label}<input maxLength={maxLength} value={value} onChange={event => onChange(event.target.value)} disabled={disabled} /></label>
     <button type="submit" className="secondary-action compact-action" disabled={disabled}><Search size={16} aria-hidden="true" /> Search</button>
   </form>;
 }
