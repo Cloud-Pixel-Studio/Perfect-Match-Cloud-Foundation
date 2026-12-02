@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Validación autenticada de Formación · 2 diciembre 2026
+- En el PR #84, OpenGrep omitía parte de `training.py` por la sintaxis del alias de tipos. El error detenía el flujo antes del runtime con identidad. El alias conserva la misma unión, con sintaxis que el analizador puede leer.
+- El SAST estricto local cubrió 167 archivos con 0 hallazgos. Pasaron las pruebas de reglas de OpenGrep, Ruff, mypy y 162 pruebas de API. Las 810 pruebas que requieren su entorno de integración se omitieron localmente.
+- La demo pública respondió HTTPS 200. Sigue pendiente comprobar Formación en esa instalación con identidad real. La evaluación del PR #84 registró 5 hallazgos altos o críticos para el candidato Keycloak y 7 para SeaweedFS.
+- Respaldo cifrado `CP-TRAINING-SAST-00-20261202T131407Z` descifrado y cotejado. Rama `codex/training-sast-compatibility` sobre el PR #84.
+
 ## Interfaz de Formación · 2 diciembre 2026
 - Cursos, asignaciones y sesiones comparten listado y ficha. En móvil se alternan con retorno del foco. El directorio abre el listado del empleado. Seguimiento abre la asignación exacta y descarta respuestas que no correspondan al destino.
 - Las fichas muestran plazos, fechas y estados. Las acciones de asistencia, competencia y acuse quedan junto al registro. Los borradores de curso, cierre, programación, inscripción y evidencia bloquean cambios de vista o empresa. Ante una pérdida de acceso se puede descartar el borrador.

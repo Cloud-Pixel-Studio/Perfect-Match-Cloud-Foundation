@@ -122,7 +122,8 @@ def check_training_version(current: int, expected: int) -> None:
         raise HTTPException(409, "training record changed; reload and try again")
 
 
-type TrainingRecord = (
+# The pinned OpenGrep Python parser supports assignment-style type aliases.
+TrainingRecord = (
     TrainingCourse
     | TrainingAssignment
     | TrainingSession
