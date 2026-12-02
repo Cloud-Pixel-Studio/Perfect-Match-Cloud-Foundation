@@ -41,6 +41,47 @@ async function fixture(page:Page,readOnly=false){
 }
 async function open(page:Page){await page.goto('/#implementation-guide-heading');await page.getByRole('combobox',{name:'Organizational unit',exact:true}).selectOption(unit);await page.getByRole('combobox',{name:'Saved project',exact:true}).selectOption(id);await expect(page.getByRole('heading',{name:'Synthetic saved project',exact:true})).toBeVisible();}
 
+test('migration inventory validates a private CSV without uploading it or changing project status', async ({ page }) => {
+ const state = await fixture(page);
+ const sent: string[] = [];
+ page.on('request', request => sent.push(`${request.url()} ${request.postData() ?? ''}`));
+ await page.setViewportSize({ width: 390, height: 850 });
+ await page.goto('/#implementation-guide-heading');
+ await page.getByRole('combobox', { name: 'Organizational unit', exact: true }).selectOption(unit);
+ await page.getByRole('tab', { name: /^Move from another/ }).click();
+ const tool = page.getByRole('region', { name: 'Check a document inventory' });
+ const download = page.waitForEvent('download');
+ await tool.getByRole('link', { name: 'Download CSV template' }).click();
+ expect((await download).suggestedFilename()).toBe('document-migration-template.csv');
+ const csv = Buffer.from('source_id,document_code,title,source_revision,source_process\nS1,LAB-1,PRIVATE-FIXTURE-INVENTORY,A,PACK\nS2,LAB-2,Missing source process,A,');
+ await tool.getByLabel('Document inventory CSV').setInputFiles({ name: 'inventory.csv', mimeType: 'text/csv', buffer: csv });
+ await expect(tool.getByRole('status')).toHaveText('2 rows checked · 1 valid · 1 need attention');
+ await expect(tool.getByRole('list', { name: 'Inventory issues' })).toContainText('Source process must contain');
+ await expect(tool.getByRole('list', { name: 'Valid inventory rows' })).toContainText('PRIVATE-FIXTURE-INVENTORY');
+ expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+ const scan = await new AxeBuilder({ page }).include('.guide-inventory').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+ expect(scan.violations).toEqual([]);
+ await tool.getByRole('button', { name: 'Clear preview' }).click();
+ await expect(tool.getByText('PRIVATE-FIXTURE-INVENTORY')).toHaveCount(0);
+ await tool.getByLabel('Document inventory CSV').setInputFiles({ name: 'inventory.csv', mimeType: 'text/csv', buffer: csv });
+ await expect(tool.getByText('PRIVATE-FIXTURE-INVENTORY', { exact: false })).toBeVisible();
+ await page.getByRole('button', { name: 'Next step', exact: true }).click();
+ await page.getByRole('button', { name: 'Previous step', exact: true }).click();
+ await expect(tool).toBeVisible();
+ await expect(tool.getByText('PRIVATE-FIXTURE-INVENTORY')).toHaveCount(0);
+ expect(state.writeCount).toBe(0);
+ expect(sent.some(request => request.includes('PRIVATE-FIXTURE-INVENTORY'))).toBe(false);
+});
+
+test('migration inventory requires project management authority in the selected unit', async ({ page }) => {
+ await fixture(page, true);
+ await page.goto('/#implementation-guide-heading');
+ await page.getByRole('combobox', { name: 'Organizational unit', exact: true }).selectOption(unit);
+ await expect(page.getByRole('combobox', { name: 'Saved project', exact: true })).toBeVisible();
+ await page.getByRole('tab', { name: /^Move from another/ }).click();
+ await expect(page.getByRole('region', { name: 'Check a document inventory' })).toHaveCount(0);
+});
+
 for (const view of [{ width: 375, theme: 'light', name: 'mobile' }, { width: 1280, theme: 'dark', name: 'desktop-dark' }] as const) {
  test(`the ${view.name} roadmap separates reported work and recommends a blocked step`, async ({ page, browserName }) => {
   await page.setViewportSize({ width: view.width, height: 900 });

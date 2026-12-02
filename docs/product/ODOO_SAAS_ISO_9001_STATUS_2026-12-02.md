@@ -1,0 +1,50 @@
+# ISO 9001 y paridad del QMS propio con Odoo · 2 diciembre 2026
+
+Se comprobó la demo AWS `74d4914` con una sesión real de la empresa de práctica. La referencia Odoo sigue en `main@d89330cc1a8e9a2ea16992c9b49394f1dc481b7f`. El inventario compara sus 20 addons funcionales. Los dos placeholders `pm_qms_ai` y `pm_qms_portal` quedan fuera del conteo. Se inspeccionó código de Odoo y sus contratos. La verificación de esta fecha no ejecutó Odoo. [Inventario y fuentes originales](QMS_SCENARIO_COMPARISON_2026-11-18.md)
+
+ISO publicó la sexta edición en septiembre de 2026. El pack interno de Odoo inspeccionado mantiene su bloqueo de activación. La publicación oficial y la liberación del contenido de Perfect Match se deciden por separado. [Edición oficial](https://www.iso.org/standard/9001) · [Pack de referencia y estado `draft`](https://github.com/Cloud-Pixel-Studio/perfect-match-qms/blob/d89330cc1a8e9a2ea16992c9b49394f1dc481b7f/addons/pm_qms_iso9001/content/iso9001_2026_implementation_pack_v1_draft.json)
+
+## Qué puede hacer una empresa en la demo
+
+| Recorrido | Disponible en la demo | Brecha para operar el recorrido completo |
+| --- | --- | --- |
+| Implantar desde cero | Proyecto guiado por unidad con responsables y fechas por paso. Registros de alcance y contexto, procesos, documentos, controles y evidencia, riesgos, objetivos, formación, auditorías planificadas, CAPA y revisión por dirección | Pack revisado por edición, aplicabilidad por requisito, generación del plan completo por fases y consolidación de evidencia y decisión de preparación por proyecto |
+| Mejorar o ampliar | Proyectos diferenciados, ediciones y revisiones bajo autorización, ampliación de alcance y trazabilidad de referencias | Expediente transversal de impacto, fases y sedes, aprobación de cambios, reevaluación y línea base |
+| Actualizar la edición | Recorrido guardado que indica cómo preservar el historial y planificar brechas | Perfil de origen y destino, línea base preservada, matriz de diferencias versionada, acciones por requisito y decisión independiente de transición |
+| Migrar desde Odoo, Excel u otro QMS | Recorrido guardado y altas individuales bajo autorización | Importación de lotes, mapeos, duplicados contra el destino, procedencia, archivos, reconciliación y aceptación. Esta rama incorpora la comprobación local del CSV de inventario documental |
+| Preparar una auditoría | Programa, plan, criterios, equipo, competencia, independencia, agenda y exportación HTML de planificación | Preparación consolidada, ejecución, hallazgos, informe emitido, seguimiento y cierre |
+
+Los seis proyectos sintéticos devolvieron 44 pasos de guía. El catálogo marca 16 pasos con alguna brecha de producto: 3 de 8 en implantación inicial, 2 de 7 en mejora, 3 de 6 en migración, 4 de 8 en transición, 2 de 8 en auditoría y 2 de 7 en ampliación. Son pasos del producto. Algunos abren un registro de unidad y conservan una brecha de integración con el proyecto. El conteo de pasos no mide conformidad con la norma.
+
+## Brecha por addon de referencia
+
+| Addon de Odoo | Contraparte presente en el SaaS | Brecha frente al recorrido de referencia |
+| --- | --- | --- |
+| `pm_qms_action_center` | Bandeja de trabajo por responsabilidad y acciones trazables | Completar el cotejo de fuentes, filtros y notificaciones |
+| `pm_qms_app` | Panel de empresa por rol y navegación operativa | Tablero ejecutivo con tendencias, vistas consolidadas y preparación global |
+| `pm_qms_audit` | Programa y planificación con expediente HTML | Ejecución, hallazgo, vínculo a NCR desde el hallazgo, informe y cierre |
+| `pm_qms_calibration` | Los controles pueden registrar actividades de verificación | Equipos, calibraciones, certificados, alertas y análisis fuera de tolerancia |
+| `pm_qms_capa` | Investigación, plan, ejecución, eficacia y referencias de evidencia | Cotejo de informes y aceptación completa de variantes de Odoo |
+| `pm_qms_core` | Empresa/sede, permisos, procesos y registros base | Consolidar el catálogo transversal y relaciones específicas pendientes |
+| `pm_qms_cost_quality` | Sin un registro propio de costos de calidad | Costos por evento, COPQ, analítica y relación con revisión por dirección |
+| `pm_qms_customer_quality` | Requisitos, comunicaciones, diseño y liberación. NCR y CAPA cubren parte de la respuesta | Reclamos y 8D/SCAR especializados, evaluación y seguimiento de proveedores |
+| `pm_qms_documents` | Registro controlado, revisiones, aprobación, liberación, archivo privado y obsolescencia | Entrada masiva con procedencia y reconciliación, y cotejo de informes/exportaciones |
+| `pm_qms_evidence` | Revisión independiente de evidencia y referencias versionadas | Consolidar evidencia por proyecto y requisito de la edición, y migrar evidencia histórica |
+| `pm_qms_implementation` | Seis guías y proyectos persistentes, responsables, fechas, progreso y referencias por paso | Generador dependiente de un pack liberado, fases y línea base integral, revisión de preparación del proyecto |
+| `pm_qms_iso9001` | Guías y registros de apoyo para ISO 9001 | Ediciones, perfiles, pack activable, aplicabilidad, comparación y transición controlada |
+| `pm_qms_kpi` | Planes de objetivos versionados y mediciones contra metas históricas | Catálogo analítico, tendencias consolidadas y vinculación con proyectos y decisiones |
+| `pm_qms_license` | Límites de almacenamiento y control comercial parcial por compañía | Contratación y enforcement de seats y addons por tenant. El modelo SaaS sustituye el esquema offline de Odoo |
+| `pm_qms_management_review` | Acta versionada con revisión independiente | Captura consolidada de entradas, acciones vinculadas y seguimiento de acuerdos |
+| `pm_qms_migration` | Alta individual de registros en demo. Esta rama añade prevalidación local documental | Importadores de documentos y evidencia, archivos, reconciliación, procedencia e historial |
+| `pm_qms_ncr` | Registro e investigación, contención, disposición, cierre y enlace con CAPA | Cotejo de variantes y hallazgos de auditoría como origen |
+| `pm_qms_pack_quality` | Validaciones de ingeniería y permisos para los módulos instalados | Control de calidad y liberación de packs, mapeos y contenido normativo |
+| `pm_qms_people` | Directorio, cursos, asignaciones, sesiones, asistencia, evaluaciones y acuses | Cotejar cualificaciones y la matriz de competencia contra perfiles y puestos |
+| `pm_qms_risk` | Riesgos, oportunidades, evaluaciones, revisión, tratamiento y referencias | Consolidación por programa y cotejo de informes/variantes |
+
+Odoo tiene un alcance adicional comprobado para migración: sus asistentes procesan CSV de documentos y evidencia, incluidos adjuntos y relaciones. La evidencia no entra en estado aceptado. Sus paquetes y registros de ejecución de migración documentan autorización, ensayo y recuperación. La referencia no demuestra un importador universal capaz de reconstruir todas las firmas, eventos y revisiones de cualquier QMS. [Documentos](https://github.com/Cloud-Pixel-Studio/perfect-match-qms/blob/d89330cc1a8e9a2ea16992c9b49394f1dc481b7f/addons/pm_qms_migration/wizard/document_import_wizard.py) · [Evidencia](https://github.com/Cloud-Pixel-Studio/perfect-match-qms/blob/d89330cc1a8e9a2ea16992c9b49394f1dc481b7f/addons/pm_qms_migration/wizard/evidence_import_wizard.py)
+
+## Primer avance de migración implementado en esta rama
+
+En la guía de migración, los responsables de proyectos de la unidad pueden descargar una plantilla con identificador de origen, código, título, revisión y proceso de origen. La comprobación admite hasta 500 filas UTF-8 y 256 KB. Detecta estructura incorrecta, datos faltantes y duplicados dentro del CSV. Presenta errores por número de registro y una muestra de las filas válidas. El archivo y la vista previa quedan en el navegador y se descartan al salir del paso. El proyecto conserva su progreso.
+
+Para importar documentos faltan el cotejo de códigos y procesos con el destino autorizado, un lote idempotente de borradores con procedencia, validación de archivos y aceptación de la reconciliación. Mientras se implementan esas piezas, el inventario preparado sirve para dimensionar el lote. La demo AWS conserva la revisión indicada al principio de este documento.

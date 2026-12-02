@@ -71,6 +71,11 @@
 .guide-outputs dd { margin: var(--pm-space-2) 0 0; line-height: 1.65; }
 .guide-limitation { display: flex; align-items: flex-start; gap: var(--pm-space-2); margin: var(--pm-space-4) 0 0; color: var(--pm-text-muted); font-size: var(--pm-text-xs); }
 .guide-limitation svg { flex-shrink: 0; margin-top: var(--pm-space-1); color: var(--pm-info); }
+.guide-inventory { margin-top: var(--pm-space-6); min-width: 0; }
+.guide-inventory input { width: 100%; min-width: 0; }
+.guide-inventory ul { margin: 0; padding-inline-start: var(--pm-space-5); overflow-wrap: anywhere; }
+.guide-inventory li + li { margin-top: var(--pm-space-2); }
+.guide-inventory li small { display: block; color: var(--pm-text-muted); }
 .guide-observation { margin-top: var(--pm-space-6); padding-top: var(--pm-space-5); border-top: 1px solid var(--pm-border); }
 .guide-observation-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pm-space-2); }
 .guide-observation-heading h5 { margin: 0; }

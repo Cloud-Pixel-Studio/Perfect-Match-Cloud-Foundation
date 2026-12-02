@@ -10,6 +10,7 @@ import { QMSContextRegister } from "./qms-context-register";
 import { QualityObjectives } from "./quality-objectives";
 import { ManagementReviews } from "./management-reviews";
 import { WorkspaceHeader } from "./workspace-register";
+import { DocumentMigrationPreflight } from "./document-migration-preflight";
 import type { ProjectDetail, ProjectMember, ProjectStep } from "../lib/qms-projects";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 
@@ -324,6 +325,8 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
           <section className="guide-instructions" aria-labelledby="guide-instructions-heading"><h5 id="guide-instructions-heading">What to do</h5><ol>{step.instructions.map((instruction, index) => <li key={`${step.id}-${index}`}>{instruction}</li>)}</ol></section>
           <dl className="guide-outputs"><div><dt>Expected output</dt><dd>{step.expected}</dd></div><div><dt>Review before moving on</dt><dd>{step.doneWhen}</dd></div></dl>
           {(step.limitation || step.unitRegister) && <p className="guide-limitation"><Info aria-hidden="true" size={17} />{step.limitation ?? step.productGap}</p>}
+          {journey.id === "migrate" && step.id === "source-inventory" && unit && projectCanManage && !accessError &&
+            <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}`} />}
 
           {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing && !managementEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && observation.kind !== "feature_pending"}>
