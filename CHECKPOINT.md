@@ -1,8 +1,14 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Interfaz de Requisitos del cliente · 2 diciembre 2026
+- El registro comparte encabezado, filas y ficha adaptable, con filtro de la página. La ficha destaca la versión, la última aprobación y la comunicación pendiente. Diseño, liberaciones y el historial tienen secciones propias según permisos.
+- Al volver al listado en móvil se conserva el borrador y se recupera el foco. Reintentar el historial conserva la edición. Se rechazan resultados de otra unidad y se distinguen la denegación y el error de verificación.
+- Pasaron 382 unitarias, lint, tipos, compilación y 42 recorridos en Chromium macOS con API simulada. Axe y capturas comparadas cubren claro a 375 px y oscuro a 1280 px. Pasaron selección a 768 px y reflow a 320 px. Los siete escenarios de este módulo entran en Foundation quality. Linux adjunta capturas y verifica los escenarios, y macOS compara las dos referencias versionadas. Validación autenticada en la demo pendiente.
+- Respaldo cifrado `CP-CUSTOMER-REQUIREMENTS-UX-00-20261202T121429Z` descifrado y cotejado. Rama `codex/customer-requirements-ux` sobre el PR #82.
+
 ## Estándar visual para entregas nuevas · 2 diciembre 2026
 - `AGENTS.md` aplica el estándar a los cambios futuros. La plantilla de PR pide evidencia por pantalla y rol, teclado, estados de recuperación y capturas responsivas. Foundation quality añade una comprobación del frontend compilado con datos sintéticos independiente del entorno autenticado.
-- Pasaron 35 recorridos en Chromium macOS, ShellCheck, validación del YAML y pruebas locales de arranque y cierre del servidor. El contenedor Linux local encontró un error de lectura de disco en la imagen fijada. En el ensayo amplio se detectaron dos diferencias previas en las capturas de catálogo móvil y tablet. La validación de CI Linux y las pruebas con autenticación real quedan pendientes.
+- Pasaron 35 recorridos en Chromium macOS y [35 en Linux de GitHub](https://github.com/Cloud-Pixel-Studio/Perfect-Match-Cloud-Foundation/actions/runs/46845323218/job/143336012842), ShellCheck, validación del YAML y prueba de arranque y cierre. La VM local tiene un error de lectura de disco. Dos capturas de catálogo móvil y tablet requieren revisión. Siguen pendientes las pruebas con autenticación real.
 - Pendientes visuales en el producto: Requisitos del cliente, Uso de almacenamiento y vistas internas de Formación. Falta además revisar referencias del catálogo y completar la revisión integrada por rol en la demo.
 - Respaldo cifrado `CP-VISUAL-DELIVERY-00-20261202T084544Z` descifrado y cotejado. Rama `codex/visual-delivery-standard` sobre el PR #81.
 

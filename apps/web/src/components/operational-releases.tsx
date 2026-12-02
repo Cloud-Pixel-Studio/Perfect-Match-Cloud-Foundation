@@ -138,7 +138,7 @@ export function OperationalReleases({ tenantId, unitId, requirementId, locked, o
   const planning = editor?.kind === "create" || editor?.kind === "revise";
   const source = verified?.approved_version ?? null;
   return <section className="cc-card cc-form" aria-labelledby="operational-releases-heading">
-    <header><h4 id="operational-releases-heading">Delivery releases</h4>
+    <header><h4 id="operational-releases-heading" tabIndex={-1}>Delivery releases</h4>
       <p>Record the acceptance checks and obtain independent authorization for a specific delivery.</p></header>
     {notice && <p role="status" className="cc-notice">{notice}</p>}
     {error && <p role="alert">{error}</p>}

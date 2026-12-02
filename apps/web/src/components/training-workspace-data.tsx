@@ -11,7 +11,7 @@ export type Course = Scoped & {
   code: string; title: string; description: string; row_version: number; status: "active" | "archived";
 };
 export type Page<T> = { items: T[]; has_more: boolean };
-type Loaded<P> = { key: string; page?: P; error?: boolean };
+type Loaded<P> = { key: string; page?: P; error?: boolean; status?: number };
 export const size = 25;
 
 export function EvidenceLink({ evidence }: { evidence: EvidenceReference }) {
@@ -43,8 +43,8 @@ export function usePage<T extends Pick<Scoped, "tenant_id">, P extends Page<T> =
           throw new Error("Unexpected company");
         }
         if (!signal.aborted) setLoaded({ key, page });
-      } catch {
-        if (!signal.aborted) setLoaded({ key, error: true });
+      } catch (cause) {
+        if (!signal.aborted) setLoaded({ key, error: true, status: typeof cause === "number" ? cause : undefined });
       }
     }
     void load(path);

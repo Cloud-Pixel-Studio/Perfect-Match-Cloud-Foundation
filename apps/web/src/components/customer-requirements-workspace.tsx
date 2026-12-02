@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ClipboardCheck, FileText, Plus } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { loadGuideUnits, type GuideUnit } from "../lib/guided-journey-data";
 import { Pagination, scoped, size, usePage, type Page } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 import { OperationalReleases } from "./operational-releases";
 import { DesignDevelopment } from "./design-development";
+import { RegisterBack, RegisterEntry, RegisterSearch, useRegisterNavigation, WorkspaceHeader } from "./workspace-register";
 
 const topics = {
   customer: "Customer requirements, delivery and post-delivery work",
@@ -46,15 +48,43 @@ type Editor =
   | { kind: "create"; id: string }
   | { kind: "revise" | "decide"; record: Requirement }
   | { kind: "communicate"; record: Requirement; id: string };
+type Panel = "history" | "communications" | "releases" | "designs";
+const sections: { id: Panel; label: string }[] = [
+  { id: "history", label: "Version history" },
+  { id: "communications", label: "Communications" },
+  { id: "designs", label: "Design and development" },
+  { id: "releases", label: "Delivery releases" },
+];
 const base = "/customer-requirements";
 const today = () => new Date().toISOString().slice(0, 10);
 const requirementPath = (record: Version) => `${base}/${encodeURIComponent(record.requirement_id)}`;
 
-function VersionDetails({ record }: { record: Version }) {
+function matchesRequest(record: Version, term: string) {
+  return !term || [record.title, record.customer_name, record.offering].some(value => value.toLowerCase().includes(term));
+}
+
+function communicationPending(record: Requirement) {
+  return (record.approved_cycle ?? 0) > 1 && !record.distribution_recorded;
+}
+
+function attention(record: Requirement) {
+  if (record.status === "draft") return record.approval_ready ? "Ready for review" : "Review prerequisites pending";
+  if (record.status === "changes_requested") return "Revise the draft";
+  return communicationPending(record) ? "Communication pending" : "Approval recorded";
+}
+
+function focusRequirement(target: HTMLElement | null) {
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+function VersionDetails({ record, summaryVisible = false }: { record: Version; summaryVisible?: boolean }) {
   return <>
     <dl className="cc-facts">
-      <div><dt>Customer</dt><dd>{record.customer_name}</dd></div>
-      <div><dt>Product or service</dt><dd>{record.offering}</dd></div>
+      {!summaryVisible && <>
+        <div><dt>Customer</dt><dd>{record.customer_name}</dd></div>
+        <div><dt>Product or service</dt><dd>{record.offering}</dd></div>
+      </>}
       <div><dt>Source</dt><dd>{record.source_type === "written" ? "Written" : "Verbal"}{record.source_reference ? ` · ${record.source_reference}` : ""}</dd></div>
       <div><dt>Ability to deliver</dt><dd className="cc-training-description">{record.feasibility ?? "Pending assessment"}</dd></div>
       {record.change_reason && <div><dt>Change reason</dt><dd className="cc-training-description">{record.change_reason}</dd></div>}
@@ -120,36 +150,75 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
   const [historyOffset, setHistoryOffset] = useState(0);
   const [contactOffset, setContactOffset] = useState(0);
   const [selectedId, setSelectedId] = useState("");
-  const [panel, setPanel] = useState<"history" | "communications" | "releases" | "designs" | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
   const [revision, setRevision] = useState(0);
+  const [relatedRevision, setRelatedRevision] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [relatedEditing, setRelatedEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const mutation = useRef<AbortController | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const relatedRef = useRef<HTMLDivElement>(null);
+  const formTrigger = useRef<HTMLElement | null>(null);
+  const nextFocus = useRef<"form" | "trigger" | "record" | "related" | null>(null);
+  const { detailOpen, setDetailOpen, heading, registerHeading, entry, create, openDetail, returnToRegister, returnFromCreate } = useRegisterNavigation();
   const query = new URLSearchParams({ unit_id: unitId }).toString();
   const current = usePage<Requirement, Records>(tenantId, `${base}?${query}&limit=${size}&offset=${offset}`, revision);
-  const verified = current?.page && current.page.items.every(item => item.unit_id === unitId) ? current.page : null;
+  const page = current?.page;
+  const verified = page && page.items.every(item => item.unit_id === unitId)
+    && new Set(page.items.map(item => item.requirement_id)).size === page.items.length ? page : null;
   const records = verified?.items ?? [];
-  const selected = records.find(item => item.requirement_id === selectedId) ?? records[0];
+  const visible = records.filter(record => matchesRequest(record, filter));
+  const selected = visible.find(item => item.requirement_id === selectedId) ?? visible[0];
   const detail = selected && requirementPath(selected);
   const history = usePage<Version>(tenantId, panel === "history" && detail
-    ? `${detail}/versions?${query}&limit=${size}&offset=${historyOffset}` : null, revision);
+    ? `${detail}/versions?${query}&limit=${size}&offset=${historyOffset}` : null, revision + relatedRevision);
   const communications = usePage<Contact>(tenantId, panel === "communications" && detail
-    ? `${detail}/communications?${query}&limit=${size}&offset=${contactOffset}` : null, revision);
+    ? `${detail}/communications?${query}&limit=${size}&offset=${contactOffset}` : null, revision + relatedRevision);
   const belongs = (item: Version | Contact) => item.unit_id === unitId && item.requirement_id === selected?.requirement_id;
   const historyPage = history?.page?.items.every(belongs) ? history.page : null;
   const contactPage = communications?.page?.items.every(belongs) ? communications.page : null;
   const editing = Boolean(editor) || relatedEditing;
-  const trackRelatedDraft = useCallback((value: boolean) => {
-    setRelatedEditing(value);
-    onDraftChange(value);
-  }, [onDraftChange]);
-
+  const creating = editor?.kind === "create";
   useEffect(() => () => { mutation.current?.abort(); onDraftChange(false); }, [onDraftChange]);
+  useLayoutEffect(() => onDraftChange(editing), [editing, onDraftChange]);
+  useLayoutEffect(() => {
+    if (!nextFocus.current || !verified || !detailOpen) return;
+    const target = nextFocus.current === "form" ? formRef.current : nextFocus.current === "trigger" ? formTrigger.current
+      : nextFocus.current === "related" ? relatedRef.current?.querySelector<HTMLElement>("h4") : heading.current;
+    if (target?.isConnected) focusRequirement(target);
+    nextFocus.current = null;
+  }, [detailOpen, editor, heading, panel, selectedId, verified]);
+
   function edit(value: Editor | null) {
-    setEditor(value); onDraftChange(value !== null); setError(""); setNotice("");
+    setEditor(value); setError(""); setNotice("");
+  }
+
+  function beginEdit(value: Editor, trigger: HTMLElement) {
+    formTrigger.current = trigger;
+    nextFocus.current = "form";
+    if (value.kind === "create") resetSections();
+    openDetail();
+    edit(value);
+  }
+
+  function closeEditor() {
+    if (creating) returnFromCreate();
+    else nextFocus.current = "trigger";
+    edit(null);
+  }
+
+  function resetSections() {
+    setPanel(null); setHistoryOffset(0); setContactOffset(0);
+  }
+
+  function toggleSection(value: Panel) {
+    if (panel === value) setPanel(null);
+    else { nextFocus.current = "related"; setPanel(value); }
   }
 
   async function save(path: string, body: object, id: string, message: string) {
@@ -166,16 +235,18 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
       if (controller.signal.aborted) return;
       if (saved.tenant_id !== tenantId || saved.unit_id !== unitId || saved.requirement_id !== id) throw new Error("Unexpected requirement");
       setSelectedId(id);
+      nextFocus.current = "record";
       if (path.endsWith("/communications")) {
         setContactOffset(0); setPanel("communications");
       } else {
-        setOffset(0); setHistoryOffset(0); setPanel(null);
+        setOffset(0); resetSections();
+        if (path === base || ("title" in saved && !matchesRequest(saved, filter))) { setSearch(""); setFilter(""); }
       }
       edit(null); setNotice(message); setRevision(value => value + 1);
     } catch (cause) {
       if (controller.signal.aborted) return;
       if (cause === 401 || cause === 403 || cause === 409) {
-        edit(null); setRevision(value => value + 1);
+        edit(null); resetSections(); setRevision(value => value + 1);
         setError("The record, your access or the review conditions changed. Check the refreshed requirement.");
       } else {
         setError(cause === 422 ? "Check the date and the required fields." : "The change could not be confirmed. You can retry from this form.");
@@ -214,16 +285,7 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
       editor.record.requirement_id, "Draft version saved.");
   }
 
-  return <>
-    {notice && <p className="cc-notice" role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
-    {!current && <RecordWorkspaceSkeleton label="Loading customer requirements" />}
-    {current && !verified && <div className="cc-actions"><p role="alert">Customer requirements are unavailable for this unit. Verify your access and try again.</p>
-      <button type="button" className="cc-secondary" onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
-    {verified && <>
-      {verified.can_manage && <div className="cc-actions"><button type="button" className="cc-primary" disabled={editing}
-        onClick={() => edit({ kind: "create", id: crypto.randomUUID() })}>New requirement</button></div>}
-      {editor && <form className="cc-card cc-form" aria-label={
+  const draftForm = editor && <form className="cc-form requirement-editor" ref={formRef} tabIndex={-1} aria-label={
         editor.kind === "decide" ? "Requirement decision" : editor.kind === "communicate" ? "Customer communication" : "Requirement draft"
       } onSubmit={submit}>
         <fieldset className="cc-form" disabled={saving}>
@@ -241,60 +303,107 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
         </fieldset>
         <div className="cc-actions"><button type="submit" className="cc-primary" disabled={saving}>
           {editor.kind === "decide" ? "Record decision" : editor.kind === "communicate" ? "Save communication" : "Save draft"}
-        </button><button type="button" className="cc-secondary" disabled={saving} onClick={() => edit(null)}>Cancel</button></div>
-      </form>}
-      <div className="cc-split cc-employee-workspace-grid">
-        <section className="cc-card cc-form" aria-label="Browse customer requirements">
-          <h3>Requests in this unit</h3>
-          {!records.length && <p>No requirements recorded for this unit.</p>}
-          <ul className="cc-person-list">{records.map(record => <li key={record.requirement_id}><button type="button" className="cc-pick"
-            aria-pressed={selected?.requirement_id === record.requirement_id} disabled={editing}
-            onClick={() => { setSelectedId(record.requirement_id); setPanel(null); setHistoryOffset(0); setContactOffset(0); }}>
-            <span><strong>{record.title}</strong><small>{record.customer_name} · {statuses[record.status]}</small></span>
-          </button></li>)}</ul>
-          <Pagination offset={offset} hasMore={verified.has_more} pending={editing}
-            onChange={value => { setOffset(value); setPanel(null); setHistoryOffset(0); setContactOffset(0); }} />
-        </section>
-        {selected && <section className="cc-card cc-form" aria-label="Selected customer requirement">
-          <h3>{selected.title}</h3>
-          <p>{statuses[selected.status]} · Version {selected.row_version} · {selected.actor_name}</p>
-          {selected.approved_version && selected.row_version !== selected.approved_version &&
-            <p>Version {selected.approved_version} remains the last approved decision. Open version history to inspect it.</p>}
-          {(selected.approved_cycle ?? 0) > 1 && <p>{selected.distribution_recorded
-            ? `Communication recorded for approved version ${selected.approved_version}.`
-            : `Communication of approved version ${selected.approved_version} is pending.`}</p>}
-          <VersionDetails record={selected} />
-          <div className="cc-actions">
-            {verified.can_manage && <>
-              <button className="cc-secondary" type="button" disabled={editing} onClick={() => edit({ kind: "revise", record: selected })}>
-                {selected.status === "approved" ? "Propose change" : "Revise draft"}</button>
-              <button className="cc-secondary" type="button" disabled={editing}
-                onClick={() => edit({ kind: "communicate", record: selected, id: crypto.randomUUID() })}>Record communication</button>
-            </>}
-            {selected.can_decide && <button className="cc-primary" type="button" disabled={editing}
-              onClick={() => edit({ kind: "decide", record: selected })}>Review draft</button>}
-            <button className="cc-secondary" type="button" aria-expanded={panel === "history"} disabled={editing}
-              onClick={() => setPanel(panel === "history" ? null : "history")}>Version history</button>
-            <button className="cc-secondary" type="button" aria-expanded={panel === "communications"} disabled={editing}
-              onClick={() => setPanel(panel === "communications" ? null : "communications")}>Communications</button>
-            {verified.can_read_releases && <button className="cc-secondary" type="button" aria-expanded={panel === "releases"} disabled={editing}
-              onClick={() => setPanel(panel === "releases" ? null : "releases")}>Delivery releases</button>}
-            {verified.can_read_designs && <button className="cc-secondary" type="button" aria-expanded={panel === "designs"}
-              aria-controls={panel === "designs" ? "design-development-panel" : undefined} disabled={editing}
-              onClick={() => setPanel(panel === "designs" ? null : "designs")}>Design and development</button>}
-          </div>
-          {panel === "history" && <section className="cc-form" aria-label="Requirement version history">
+        </button><button type="button" className="cc-secondary" disabled={saving} onClick={closeEditor}>Cancel</button></div>
+      </form>;
+
+  if (!current) return <RecordWorkspaceSkeleton label="Loading customer requirements" />;
+  if (!verified) return <div className="cc-card cc-form" role="alert">
+    <strong>{current.status === 401 ? "Session expired" : current.status === 403 ? "Access required" : "Requests could not be verified"}</strong>
+    <p>Customer requirements are unavailable for this unit. Verify your access and try again.</p>
+    <div className="cc-actions"><button type="button" className="secondary-action compact-action" onClick={() => setRevision(value => value + 1)}>Retry</button></div></div>;
+
+  const activePanel = !creating && selected && (panel !== "designs" || verified.can_read_designs) &&
+    (panel !== "releases" || verified.can_read_releases) ? panel : null;
+
+  return <div className="shared-record-workspace requirement-register" data-view={detailOpen ? "detail" : "register"}>
+    {notice && <p className="cc-notice" role="status">{notice}</p>}
+    {error && <p className="denied-state" role="alert">{error}</p>}
+    <div className="requirement-grid">
+      <aside className="cc-card cc-form shared-register-list" aria-label="Browse customer requirements">
+        <div className="requirement-list-heading">
+          <h3 ref={registerHeading} tabIndex={-1}>Requests in this unit</h3>
+          {verified.can_manage && <button type="button" className="primary-action compact-action" ref={create} disabled={editing}
+            onClick={event => beginEdit({ kind: "create", id: crypto.randomUUID() }, event.currentTarget)}>
+            <Plus aria-hidden="true" size={16} /> New requirement
+          </button>}
+        </div>
+        {(records.length > 0 || filter) && <RegisterSearch label="Filter this page" name="Filter customer requirements" value={search} disabled={editing}
+          onChange={setSearch} onSearch={() => { setFilter(search.trim().toLowerCase()); setSelectedId(""); resetSections(); }} />}
+        {filter && <p className="qms-history-caption" role="status">{visible.length} of {records.length} requests on this page</p>}
+        {visible.length ? <ul className="ncr-record-list requirement-rows" role="list">{visible.map(record => {
+          const active = !creating && selected?.requirement_id === record.requirement_id;
+          return <li key={record.requirement_id}><RegisterEntry title={record.title} code={record.customer_name} state={statuses[record.status]}
+            detail={attention(record)} icon={<FileText size={17} aria-hidden="true" />} active={active} entryRef={active ? entry : undefined}
+            disabled={saving || (editing && !active)} select={() => {
+              if (!active) { setSelectedId(record.requirement_id); resetSections(); setError(""); setNotice(""); }
+              if (active && detailOpen) focusRequirement(heading.current);
+              else nextFocus.current = "record";
+              openDetail();
+            }} /></li>;
+        })}</ul> : <p className="ncr-empty">{filter ? "No requests on this page match the filter." : "No requirements recorded on this page."}</p>}
+        <Pagination offset={offset} hasMore={verified.has_more} pending={editing} onChange={value => {
+          setOffset(value); setSelectedId(""); setDetailOpen(false); resetSections();
+        }} />
+      </aside>
+      {creating ? <section className="cc-card cc-form shared-register-detail" aria-labelledby="requirement-detail-title">
+        <h3 id="requirement-detail-title" ref={heading} tabIndex={-1}>New customer requirement</h3>
+        {draftForm}
+      </section> : selected && <section className="cc-card cc-form shared-register-detail requirement-record" aria-labelledby="requirement-detail-title"
+        onFocusCapture={() => { if (!detailOpen) setDetailOpen(true); }}>
+        <RegisterBack label="Back to customer requests" disabled={saving} onBack={returnToRegister} />
+        <header className="requirement-record-heading">
+          <p className="shared-workspace-context">{selected.customer_name}</p>
+          <h3 id="requirement-detail-title" ref={heading} tabIndex={-1}>{selected.title}</h3>
+          <p className="requirement-version"><span className="cc-chip" data-status={selected.status}>{statuses[selected.status]}</span>
+            <span>Version {selected.row_version} · {selected.actor_name}</span></p>
+        </header>
+        <dl className="cc-facts requirement-summary">
+          <div><dt>Product or service</dt><dd>{selected.offering}</dd></div>
+          <div><dt>Review status</dt><dd>{attention(selected)}</dd></div>
+          <div><dt>Last approved version</dt><dd>{selected.approved_version ? `Version ${selected.approved_version}` : "Awaiting approval"}</dd></div>
+        </dl>
+        {selected.approved_version && selected.row_version !== selected.approved_version &&
+          <p className="requirement-note">Version {selected.approved_version} remains the last approved decision.</p>}
+        {(selected.approved_cycle ?? 0) > 1 && <p className="requirement-note">{selected.distribution_recorded
+          ? `Communication recorded for approved version ${selected.approved_version}.`
+          : `Communication of approved version ${selected.approved_version} is pending.`}</p>}
+        {(selected.can_decide || verified.can_manage) && <div className="cc-actions">
+          {selected.can_decide && <button className="primary-action compact-action" type="button" disabled={editing}
+            onClick={event => beginEdit({ kind: "decide", record: selected }, event.currentTarget)}>Review draft</button>}
+          {verified.can_manage && <>
+            <button className={!selected.can_decide && !communicationPending(selected) ? "primary-action compact-action" : "secondary-action compact-action"}
+              type="button" disabled={editing} onClick={event => beginEdit({ kind: "revise", record: selected }, event.currentTarget)}>
+              {selected.status === "approved" ? "Propose change" : "Revise draft"}</button>
+            <button className={!selected.can_decide && communicationPending(selected) ? "primary-action compact-action" : "secondary-action compact-action"}
+              type="button" disabled={editing} onClick={event => beginEdit({ kind: "communicate", record: selected, id: crypto.randomUUID() }, event.currentTarget)}>
+              Record communication</button>
+          </>}
+        </div>}
+        {draftForm}
+        <nav className="shared-register-switcher requirement-sections" aria-label="Requirement sections">
+          {sections.filter(({ id }) => (id !== "releases" || verified.can_read_releases) && (id !== "designs" || verified.can_read_designs))
+            .map(({ id, label }) => <button key={id} type="button" aria-expanded={activePanel === id}
+              aria-controls={activePanel === id ? "requirement-related-content" : undefined} disabled={editing} onClick={() => toggleSection(id)}>{label}</button>)}
+        </nav>
+        <div className="requirement-record-data"><VersionDetails record={selected} summaryVisible /></div>
+      </section>}
+      {selected && activePanel && <div className="shared-register-detail requirement-related" id="requirement-related-content" ref={relatedRef}>
+          {activePanel === "history" && <section className="cc-card cc-form" aria-label="Requirement version history">
+            <h4 tabIndex={-1}>Version history</h4>
             {!history && <RecordWorkspaceSkeleton label="Loading requirement history" />}
-            {history && !historyPage && <p role="alert">History could not be verified.</p>}
+            {history && !historyPage && <div><p role="alert">History could not be verified.</p>
+              <button type="button" className="secondary-action compact-action" onClick={() => setRelatedRevision(value => value + 1)}>Retry history</button></div>}
             {historyPage?.items.map(record => <details key={record.row_version}>
               <summary>Version {record.row_version} · {statuses[record.status]} · {record.actor_name} · {record.created_at.slice(0, 10)}</summary>
               <p>{record.title}</p><VersionDetails record={record} />
             </details>)}
             <Pagination offset={historyOffset} hasMore={historyPage?.has_more} pending={saving} onChange={setHistoryOffset} />
           </section>}
-          {panel === "communications" && <section className="cc-form" aria-label="Customer communication history">
+          {activePanel === "communications" && <section className="cc-card cc-form" aria-label="Customer communication history">
+            <h4 tabIndex={-1}>Communications</h4>
             {!communications && <RecordWorkspaceSkeleton label="Loading communications" />}
-            {communications && !contactPage && <p role="alert">Communications could not be verified.</p>}
+            {communications && !contactPage && <div><p role="alert">Communications could not be verified.</p>
+              <button type="button" className="secondary-action compact-action" onClick={() => setRelatedRevision(value => value + 1)}>Retry communications</button></div>}
             {contactPage?.items.length === 0 && <p>No customer communications recorded.</p>}
             <ul className="cc-training-list">{contactPage?.items.map(item => <li key={item.id}><div>
               <strong>{communicationTypes[item.kind]}</strong><small>{item.occurred_on} · Version {item.version} · {item.actor_name}</small>
@@ -302,20 +411,19 @@ function RequirementRegister({ tenantId, unitId, onDraftChange }: {
             </div></li>)}</ul>
             <Pagination offset={contactOffset} hasMore={contactPage?.has_more} pending={saving} onChange={setContactOffset} />
           </section>}
-          {panel === "releases" && verified.can_read_releases && <OperationalReleases
+          {activePanel === "releases" && <OperationalReleases
             key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
-            locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
-        </section>}
-      </div>
-      {selected && panel === "designs" && verified.can_read_designs && <DesignDevelopment
-        key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
-        locked={Boolean(editor)} onEditingChange={trackRelatedDraft} />}
-    </>}
-  </>;
+            locked={Boolean(editor)} onEditingChange={setRelatedEditing} />}
+          {activePanel === "designs" && <DesignDevelopment
+            key={selected.requirement_id} tenantId={tenantId} unitId={unitId} requirementId={selected.requirement_id}
+            locked={Boolean(editor)} onEditingChange={setRelatedEditing} />}
+      </div>}
+    </div>
+  </div>;
 }
 
-export function CustomerRequirementsWorkspace({ tenantId, preferredUnitId, onUnitChange, onDraftChange }: {
-  tenantId: string; preferredUnitId?: string; onUnitChange: (id: string) => void;
+export function CustomerRequirementsWorkspace({ tenantId, company, preferredUnitId, onUnitChange, onDraftChange }: {
+  tenantId: string; company: string; preferredUnitId?: string; onUnitChange: (id: string) => void;
   onDraftChange: (editing: boolean) => void;
 }) {
   const [unitId, setUnitId] = useState(preferredUnitId ?? "");
@@ -334,12 +442,10 @@ export function CustomerRequirementsWorkspace({ tenantId, preferredUnitId, onUni
   }, [tenantId, retry]);
   const units = unitResult && unitResult !== "error" ? unitResult.units : [];
   const selected = units.some(unit => unit.id === unitId) ? unitId : "";
-  return <section className="cc-workspace" aria-labelledby="customer-requirements-heading">
-    <header className="cc-workspace-header">
-      <div><h2 id="customer-requirements-heading">Customer requirements</h2>
-        <p>Review requests before committing to supply. Keep the approved requirements and customer communications together.</p></div>
-    </header>
-    <div className="cc-card cc-form">
+  return <section className="cc-workspace customer-requirements-workspace" aria-labelledby="customer-requirements-heading">
+    <WorkspaceHeader id="customer-requirements-heading" title="Customer requirements" icon={<ClipboardCheck aria-hidden="true" size={22} />}
+      context={company} description="Review customer requests and track approved changes, communications and delivery." />
+    <div className="cc-card cc-form requirement-scope">
       <label>Organizational unit<select value={selected} disabled={editing || !units.length} onChange={event => {
         setUnitId(event.target.value); onUnitChange(event.target.value);
       }}>
@@ -351,6 +457,7 @@ export function CustomerRequirementsWorkspace({ tenantId, preferredUnitId, onUni
         <button type="button" className="cc-secondary" onClick={() => { setUnitResult(null); setRetry(value => value + 1); }}>Reload units</button></div>}
       {unitResult && unitResult !== "error" && !units.length && <p>No active units are available.</p>}
       {unitResult && unitResult !== "error" && unitResult.limited && <p>Showing the first 100 visible units.</p>}
+      {units.length > 0 && !selected && <p className="qms-history-caption">Choose a unit to see its customer requests.</p>}
     </div>
     {selected && <RequirementRegister key={selected} tenantId={tenantId} unitId={selected} onDraftChange={notify} />}
   </section>;
