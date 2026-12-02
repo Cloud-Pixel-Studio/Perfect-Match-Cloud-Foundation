@@ -90,6 +90,7 @@ export function IdentityShell() {
   }, []);
   const onGuideDraftChange = useCallback((value: boolean) => trackDraft("implementation-guide", value), [trackDraft]);
   const onRequirementDraftChange = useCallback((value: boolean) => trackDraft("customer-requirements", value), [trackDraft]);
+  const onTrainingDraftChange = useCallback((value: boolean) => trackDraft("training", value), [trackDraft]);
   const [activeModule, setActiveModule] = useState<WorkspaceId>("overview");
   const [activeTarget, setActiveTarget] = useState<WorkspaceTarget | null>(null);
   const [unitByTenant, setUnitByTenant] = useState<Record<string, string>>({});
@@ -320,7 +321,8 @@ export function IdentityShell() {
           {presentedModule === "employees" && <EmployeesWorkspace key={`employees-${identity.id}-${current.id}-${current.role}`} tenantId={current.id} company={current.name}
             onOpenTraining={recordId => navigateWorkspace("training", { recordId, source: "employee_training" })} />}
           {presentedModule === "training" && <TrainingWorkspace key={`training-${identity.id}-${current.id}-${current.role}-${activeTarget?.recordId ?? ""}`}
-            tenantId={current.id} company={current.name} initialEmployeeId={activeTarget?.source === "employee_training" ? activeTarget.recordId : undefined} />}
+            tenantId={current.id} company={current.name} initialEmployeeId={activeTarget?.source === "employee_training" ? activeTarget.recordId : undefined}
+            onDraftChange={onTrainingDraftChange} />}
           {presentedModule === "company-storage" && <CompanyStorageWorkspace key={`storage-${identity.id}-${current.id}-${current.role}`} tenantId={current.id} company={current.name} />}
           {presentedModule === "implementation-guide" && <GuidedJourneyWorkspace key={`guide-${identity.id}-${current.id}-${current.role}`} tenantId={current.id} userId={identity.id} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onNavigate={navigateWorkspace} onDraftChange={onGuideDraftChange} />}
           {presentedModule === "organization" && <OrganizationWorkspace key={`organization-${identity.id}-${current.id}-${current.role}`}

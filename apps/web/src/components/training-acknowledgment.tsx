@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { EvidenceLink, Pagination, scoped, size, usePage, type Evidence, type EvidenceReference, type Scoped } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
@@ -11,8 +11,8 @@ type State = { tenant_id: string; assignment_id: string; can_record: boolean; re
 type Loaded = { revision: number; data?: State; failed?: boolean };
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function TrainingAcknowledgment({ tenantId, assignmentId, assignedOn, employee, course }: {
-  tenantId: string; assignmentId: string; assignedOn: string; employee: string; course: string;
+export function TrainingAcknowledgment({ tenantId, assignmentId, assignedOn, employee, course, onDraftChange }: {
+  tenantId: string; assignmentId: string; assignedOn: string; employee: string; course: string; onDraftChange: (active: boolean) => void;
 }) {
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -46,7 +46,8 @@ export function TrainingAcknowledgment({ tenantId, assignmentId, assignedOn, emp
     return () => controller.abort();
   }, [assignmentId, path, revision, tenantId]);
 
-  useEffect(() => () => mutation.current?.abort(), []);
+  useEffect(() => () => { mutation.current?.abort(); onDraftChange(false); }, [onDraftChange]);
+  useLayoutEffect(() => onDraftChange(editing || saving), [editing, saving, onDraftChange]);
 
   function refresh() {
     setRevision(value => value + 1);
@@ -82,7 +83,7 @@ export function TrainingAcknowledgment({ tenantId, assignmentId, assignedOn, emp
       refresh();
     } catch (cause) {
       if (controller.signal.aborted) return;
-      if (cause === 409 || cause === 403) {
+      if (cause === 409 || cause === 401 || cause === 403) {
         setError("The assignment, evidence or access changed. Review the refreshed record.");
         refresh();
       } else {
@@ -111,6 +112,8 @@ export function TrainingAcknowledgment({ tenantId, assignmentId, assignedOn, emp
     </div>}
     {state && !state.receipt && <p>No acknowledgment recorded.</p>}
     {state && !state.receipt && !state.can_record && <p>Recording requires an active employee, an eligible assignment and document access in the employee’s unit.</p>}
+    {editing && current && !state?.can_record && <button className="cc-secondary" type="button" disabled={saving}
+      onClick={() => { setEditing(false); setError(""); }}>Discard draft</button>}
     {state?.can_record && !editing && <button type="button" className="cc-primary" onClick={() => {
       setEditing(true); setLookup({ search: "", offset: 0 }); setError("");
     }}>Record acknowledgment</button>}

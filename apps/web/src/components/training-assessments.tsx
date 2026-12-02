@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, type FormEvent } from "react";
 import { EvidenceLink, Pagination, scoped, size, usePage, type Evidence, type EvidenceReference, type Page, type Scoped } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
@@ -14,8 +14,8 @@ type Assessment = Scoped & EvidenceReference & {
 type History = Page<Assessment> & { can_record: boolean; current_version: number | null };
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function TrainingAssessments({ tenantId, assignmentId, completedOn, employee, course }: {
-  tenantId: string; assignmentId: string; completedOn: string; employee: string; course: string;
+export function TrainingAssessments({ tenantId, assignmentId, completedOn, employee, course, onDraftChange }: {
+  tenantId: string; assignmentId: string; completedOn: string; employee: string; course: string; onDraftChange: (active: boolean) => void;
 }) {
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -34,7 +34,8 @@ export function TrainingAssessments({ tenantId, assignmentId, completedOn, emplo
   const version = history?.page?.current_version;
   const stale = typeof version === "number" && draftVersion !== null && draftVersion !== version;
 
-  useEffect(() => () => mutation.current?.abort(), []);
+  useEffect(() => () => { mutation.current?.abort(); onDraftChange(false); }, [onDraftChange]);
+  useLayoutEffect(() => onDraftChange(draftVersion !== null || saving), [draftVersion, saving, onDraftChange]);
 
   function refresh() {
     setRevision(value => value + 1);
@@ -73,7 +74,7 @@ export function TrainingAssessments({ tenantId, assignmentId, completedOn, emplo
       refresh();
     } catch (cause) {
       if (controller.signal.aborted) return;
-      if (cause === 409 || cause === 403) {
+      if (cause === 409 || cause === 401 || cause === 403) {
         setError("The assignment, evidence or access changed. Review the refreshed records before trying again.");
         refresh();
       } else {
@@ -97,6 +98,8 @@ export function TrainingAssessments({ tenantId, assignmentId, completedOn, emplo
     {history?.page && !history.page.can_record && <p>
       Recording requires an active employee and permission to read documents in their unit.
     </p>}
+    {draftVersion !== null && history && !history.page?.can_record && <button className="cc-secondary" type="button"
+      disabled={saving} onClick={() => { setDraftVersion(null); setError(""); }}>Discard draft</button>}
     {history?.page?.can_record && typeof version === "number" && draftVersion === null &&
       <button type="button" className="cc-primary" onClick={() => {
         setOutcome("competent"); setDraftVersion(version); setNotice(""); setError(""); setLookup({ search: "", offset: 0 });

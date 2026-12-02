@@ -57,6 +57,10 @@ autoridad de acceso.
   y la comunicación del cambio. El filtro indica que busca en la página actual.
   El acceso a diseño y liberaciones se presenta en la ficha según los permisos y
   abre un panel con el ancho necesario para revisar decisiones y evidencias.
+- Formación aplica el patrón de listado y ficha a cursos, asignaciones y
+  sesiones. La ficha destaca el plazo de la persona o el horario de la sesión.
+  Seguimiento abre la asignación exacta. Los borradores de edición conservan
+  su contexto al volver al mismo registro y bloquean cambios de vista o empresa.
 - Al adoptar el patrón en otro módulo, revisar el estado vacío, la recuperación
   de errores, los controles de solo lectura y el recorrido por teclado. Usar
   datos sintéticos para capturas de móvil, escritorio y temas claro y oscuro.

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Pagination, size, usePage, type Scoped } from "./training-workspace-data";
+import { ArrowRight } from "lucide-react";
+import { Pagination, size, TrainingReadError, usePage, type Scoped } from "./training-workspace-data";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
 export type FollowUpKind = "assignments" | "competence" | "acknowledgments";
@@ -26,7 +27,7 @@ export function TrainingFollowUp({ tenantId, onOpen }: {
   const params = new URLSearchParams({ kind, window_days: String(windowDays), offset: String(offset), limit: String(size) });
   const view = usePage<Alert>(tenantId, `/training/${tenantId}/follow-up?${params}`, revision);
 
-  return <section className="cc-card cc-form" aria-labelledby="training-follow-up-heading">
+  return <section className="cc-card cc-form training-follow-up" aria-labelledby="training-follow-up-heading">
     <header><h3 id="training-follow-up-heading">Training follow-up</h3></header>
     <div className="cc-form-grid">
       <label>Review<select value={kind} onChange={event => { setKind(event.target.value as FollowUpKind); setOffset(0); }}>
@@ -39,19 +40,17 @@ export function TrainingFollowUp({ tenantId, onOpen }: {
     </div>
     {kind !== "acknowledgments" && <p>Includes past-due items. Dates use UTC.</p>}
     {!view && <RecordWorkspaceSkeleton label="Loading training follow-up" />}
-    {view?.error && <div className="cc-form"><p role="alert">Training follow-up could not be loaded.</p>
-      <button type="button" className="cc-secondary" onClick={() => setRevision(value => value + 1)}>Retry follow-up</button>
-    </div>}
+    {view?.error && <TrainingReadError subject="Training follow-up" status={view.status} retry={() => setRevision(value => value + 1)} />}
     {view?.page && !view.page.items.length && <p>No items require attention in this view.</p>}
-    {!!view?.page?.items.length && <ul className="cc-training-list">{view.page.items.map(row => <li key={row.id}>
+    {!!view?.page?.items.length && <ul className="cc-training-list training-attention" role="list">{view.page.items.map(row => <li key={row.id}>
       <div><strong>{row.course_title}</strong><small>{row.employee_name}</small><small>
         {kind === "acknowledgments" ? "Assigned" : kind === "competence" ? "Expires" : "Due"} {row.target_date}
       </small></div>
-      <span className="cc-chip" data-status={states[row.status]}>
+      <span className="cc-chip" data-attention={row.status}>
         {kind === "competence" && row.status === "overdue" ? "Expired" : states[row.status]}
       </span>
-      <button type="button" className="cc-secondary" onClick={() => onOpen(row.assignment_id, kind)}
-        aria-label={`Open assignment for ${row.employee_name} · ${row.course_title}`}>Open assignment</button>
+      <button type="button" className="secondary-action compact-action" onClick={() => onOpen(row.assignment_id, kind)}
+        aria-label={`Open assignment for ${row.employee_name} · ${row.course_title}`}>Open assignment <ArrowRight size={16} aria-hidden="true" /></button>
     </li>)}</ul>}
     <Pagination offset={offset} hasMore={view?.page?.has_more} pending={false} onChange={setOffset} />
   </section>;

@@ -351,6 +351,7 @@ test("company training assigns a course and records completion from an employee 
   await page.getByRole("button", { name: "View training" }).click();
   await expect.poll(() => employeeFilter).toBe(employeeId);
   const records = page.getByRole("region", { name: "Employee assignments" });
+  await records.getByRole("complementary", { name: "Browse assignments" }).getByRole("button", { name: /Quality induction/ }).click();
   await records.getByRole("button", { name: "Record completion" }).click();
   await records.getByRole("button", { name: "Save completion" }).click();
   await expect(records.getByText("Completed", { exact: true }).last()).toBeVisible();
@@ -471,6 +472,8 @@ test("a completed assignment records competence with the exact released evidence
     valid_until: null, assessor_name: "Synthetic account", document_id: documentId, revision_id: revisionId,
     document_code: evidence.code, document_title: evidence.title, document_revision: evidence.revision };
   let recorded = false;
+  let revokeOnSave = false;
+  let canRecord = true;
   await page.route("**/api/identity/training/**", async route => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -479,8 +482,12 @@ test("a completed assignment records competence with the exact released evidence
     }
     if (pathname === `${path}/${id}/assessments`) {
       if (request.method() === "GET") return route.fulfill({ headers, json: {
-        items: recorded ? [assessment] : [], has_more: false, can_record: true, current_version: recorded ? 1 : 0,
+        items: recorded ? [assessment] : [], has_more: false, can_record: canRecord, current_version: recorded ? 1 : 0,
       } });
+      if (revokeOnSave) {
+        canRecord = false;
+        return route.fulfill({ headers, status: 403, json: {} });
+      }
       expect(request.postDataJSON()).toEqual({
         expected_version: 0, outcome: "competent", method: "practical", assessed_on: today,
         valid_until: null, findings: assessment.findings, document_id: documentId, revision_id: revisionId,
@@ -492,6 +499,7 @@ test("a completed assignment records competence with the exact released evidence
   });
   await page.goto("/#training-heading");
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await page.getByRole("complementary", { name: "Browse assignments" }).getByRole("button", { name: /Inspection workshop/ }).click();
   await page.getByRole("button", { name: "Competence history" }).click();
   const panel = page.getByRole("region", { name: "Competence assessment" });
   await panel.getByRole("button", { name: "Record assessment" }).click();
@@ -511,6 +519,15 @@ test("a completed assignment records competence with the exact released evidence
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   expect((await axe()).violations).toEqual([]);
   await panel.screenshot({ path: info.outputPath("training-competence-mobile.png") });
+  await panel.getByRole("button", { name: "Record assessment" }).click();
+  await form.getByRole("combobox", { name: "Evidence revision" }).selectOption(revisionId);
+  await form.getByRole("combobox", { name: "Method" }).selectOption("practical");
+  await form.getByLabel("Findings").fill("Synthetic draft before access changed.");
+  revokeOnSave = true;
+  await form.getByRole("button", { name: "Save assessment" }).click();
+  await expect(form).toHaveCount(0);
+  await panel.getByRole("button", { name: "Discard draft", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sessions", exact: true })).toBeEnabled();
 });
 
 test("training follow-up opens a pending assignment and records its documented acknowledgment", async ({ page }, info) => {
