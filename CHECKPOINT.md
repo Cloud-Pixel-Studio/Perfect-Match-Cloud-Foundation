@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Estándar visual para entregas nuevas · 2 diciembre 2026
+- `AGENTS.md` aplica el estándar a los cambios futuros. La plantilla de PR pide evidencia por pantalla y rol, teclado, estados de recuperación y capturas responsivas. Foundation quality añade una comprobación del frontend compilado con datos sintéticos independiente del entorno autenticado.
+- Pasaron 35 recorridos en Chromium macOS, ShellCheck, validación del YAML y pruebas locales de arranque y cierre del servidor. El contenedor Linux local encontró un error de lectura de disco en la imagen fijada. En el ensayo amplio se detectaron dos diferencias previas en las capturas de catálogo móvil y tablet. La validación de CI Linux y las pruebas con autenticación real quedan pendientes.
+- Pendientes visuales en el producto: Requisitos del cliente, Uso de almacenamiento y vistas internas de Formación. Falta además revisar referencias del catálogo y completar la revisión integrada por rol en la demo.
+- Respaldo cifrado `CP-VISUAL-DELIVERY-00-20261202T084544Z` descifrado y cotejado. Rama `codex/visual-delivery-standard` sobre el PR #81.
+
 ## Guía de implementación · 30 noviembre 2026
 - Seis recorridos con un encabezado compartido. En pantalla estrecha la lista de pasos se abre a demanda y enfoca la ficha debajo de la barra fija. Los registros de unidad tienen acceso directo desde el encabezado.
 - El proyecto guardado muestra progreso por estado, separa lo reportado para revisión de las observaciones de la unidad y sugiere primero atender un bloqueo, luego un paso en curso o uno sin iniciar. La sugerencia no modifica registros. Los proyectos archivados y los borradores conservan sus bloqueos de edición.

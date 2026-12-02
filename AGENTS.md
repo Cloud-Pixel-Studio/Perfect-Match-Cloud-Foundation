@@ -14,3 +14,10 @@ La integridad y la seguridad de los datos de clientes tienen prioridad sobre la 
 - Proteger la trazabilidad de cambios y aprobaciones. Si una operación puede fallar, repetirse o ejecutarse en paralelo, verificar que conserve registros, versiones, evidencias y totales correctos.
 - Usar datos sintéticos en pruebas y demos. Evitar datos de clientes y secretos en logs, capturas, archivos de prueba y repositorios.
 - Para cambios que afecten datos, probar casos permitidos y denegados, incluidos cruces entre empresas cuando apliquen. Antes de migraciones con datos, verificar el respaldo y la restauración en un entorno aislado. Documentar la evidencia y priorizar cualquier hallazgo de pérdida de datos o acceso no autorizado antes de publicar.
+
+## Diseño de pantallas nuevas y cambios de interfaz
+
+- Antes de implementar, aplicar el [estándar visual](docs/product/UI_DESIGN_STANDARD.md) y consultar los [componentes de referencia](docs/branding/DESIGN-SYSTEM.md). Usar los tokens del producto y elegir el patrón según la tarea y el rol.
+- En módulos con registros, reutilizar el encabezado y el patrón de listado y ficha. La ficha debe priorizar el estado, el responsable, la decisión siguiente y la evidencia pertinente. En móviles, conservar borradores y devolver el foco al navegar.
+- Verificar temas claro y oscuro, teclado y foco, adaptación de 320 px a escritorio y recuperación ante carga, vacío, error y acceso denegado. Mostrar acciones según los permisos vigentes y limpiar el contexto al cambiar de empresa o unidad.
+- Aportar al PR pruebas y capturas con datos sintéticos para los flujos visuales afectados. Registrar aparte la evidencia con autenticación real cuando aplique.
