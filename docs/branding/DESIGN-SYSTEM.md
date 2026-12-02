@@ -53,6 +53,10 @@ autoridad de acceso.
   la secuencia y enfoca el paso al elegirlo. El progreso de un proyecto muestra
   los estados guardados, distingue lo reportado para revisión y hace visible el
   siguiente paso sugerido. Los registros de la unidad tienen acceso propio.
+- Requisitos del cliente distingue el estado del borrador, la última aprobación
+  y la comunicación del cambio. El filtro indica que busca en la página actual.
+  El acceso a diseño y liberaciones se presenta en la ficha según los permisos y
+  abre un panel con el ancho necesario para revisar decisiones y evidencias.
 - Al adoptar el patrón en otro módulo, revisar el estado vacío, la recuperación
   de errores, los controles de solo lectura y el recorrido por teclado. Usar
   datos sintéticos para capturas de móvil, escritorio y temas claro y oscuro.

@@ -94,6 +94,7 @@ for (const variant of [
   const units = workspace.getByLabel("Organizational unit");
   const openDesigns = async () => {
     await units.selectOption(unit);
+    await workspace.getByRole("button", { name: /Incoming inspection.*Approved/ }).click();
     await workspace.getByRole("button", { name: "Design and development", exact: true }).click();
   };
   await page.goto("/#customer-requirements-heading");
@@ -154,6 +155,7 @@ for (const variant of [
   const prevRequests = designRequests;
   await page.reload();
   await units.selectOption(unit);
+  await workspace.getByRole("button", { name: /Incoming inspection.*Approved/ }).click();
   await expect(workspace.getByRole("button", { name: "Communications", exact: true })).toBeVisible();
   await expect(workspace.getByRole("button", { name: "Design and development", exact: true })).toHaveCount(0);
   expect(designRequests).toBe(prevRequests);

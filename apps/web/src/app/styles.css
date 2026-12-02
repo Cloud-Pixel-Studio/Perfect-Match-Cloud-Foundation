@@ -197,12 +197,38 @@ button, input, select { font: inherit; }
   color: var(--pm-text); background: var(--pm-surface); border: 1px solid var(--pm-border-strong); border-radius: var(--pm-radius-md);
 }
 .organization-command .compact-action { justify-self: start; }
+.customer-requirements-workspace .shared-workspace-heading { margin-bottom: var(--pm-space-4); }
+.requirement-scope select { max-width: 28rem; }
+.requirement-grid { display: grid; grid-template-columns: minmax(15rem, .82fr) minmax(0, 1.7fr); gap: var(--pm-space-4); align-items: start; }
+.requirement-grid > * { min-width: 0; }
+.requirement-list-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--pm-space-2); }
+.requirement-list-heading h3 { font-size: var(--pm-text-md); }
+.requirement-rows { display: grid; gap: var(--pm-space-2); padding: 0; margin: 0; list-style: none; }
+.requirement-rows .shared-register-entry { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 44px; align-items: start; }
+.requirement-record-heading :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+.requirement-record-heading h3 { margin-block: var(--pm-space-1) var(--pm-space-2); font-size: var(--pm-text-xl); letter-spacing: -.025em; }
+.requirement-version { display: flex; align-items: center; flex-wrap: wrap; gap: var(--pm-space-2); color: var(--pm-text-muted); }
+.requirement-version [data-status="changes_requested"] { color: var(--pm-warning); }
+.requirement-version [data-status="approved"] { color: var(--pm-success); }
+.requirement-summary { margin: 0; padding: var(--pm-space-4); background: var(--pm-bg); border: 1px solid var(--pm-border); border-radius: var(--pm-radius-md); }
+.requirement-note { padding: var(--pm-space-3); border-inline-start: 3px solid var(--pm-info); background: var(--pm-bg); font-size: var(--pm-text-sm); }
+.requirement-record-data { display: grid; gap: var(--pm-space-3); }
+.requirement-sections button[aria-expanded="true"] { color: var(--pm-primary-strong); background: var(--pm-primary-soft); border-color: var(--pm-primary); }
+.requirement-editor { padding: var(--pm-space-3); border: 1px solid var(--pm-border); border-radius: var(--pm-radius-md); }
+.requirement-editor fieldset { min-width: 0; }
+.requirement-related { grid-column: 1 / -1; }
+.requirement-grid :is(h3, h4, .requirement-editor, .ncr-case-back, .shared-register-entry) { scroll-margin-block-start: 11rem; }
+.requirement-grid :is(h3, h4, form):focus-visible { outline: 2px solid var(--pm-focus); outline-offset: 3px; }
+.requirement-register .ncr-case-back { display: none; }
 @media (max-width: 800px) {
   .shared-register-toolbar { grid-template-columns: minmax(0, 1fr); }
   .shared-record-workspace[data-view="register"] .shared-register-detail,
   .shared-record-workspace[data-view="detail"] :is(.shared-register-list, .shared-register-tools, .shared-planning-toolbar, .shared-register-switcher) { display: none; }
   .shared-record-workspace[data-view="detail"] > .directory-toolbar { display: none; }
   .shared-record-workspace[data-view="detail"] > .shared-register-toolbar { margin-bottom: 0; }
+  .requirement-grid { grid-template-columns: minmax(0, 1fr); }
+  .requirement-register .ncr-case-back { display: inline-flex; justify-self: start; }
+  .requirement-register[data-view="detail"] .requirement-sections { display: flex; }
 }
 @media (max-width: 600px) {
   .shared-register-switcher button { flex: 1 1 auto; }

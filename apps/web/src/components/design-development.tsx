@@ -216,7 +216,7 @@ export function DesignDevelopment({ tenantId, unitId, requirementId, locked, onE
   return <section id="design-development-panel" className="cc-card design-panel" aria-labelledby="design-development-heading">
     <header className="design-panel-header">
       <div className="design-panel-heading"><span className="design-panel-icon"><Layers size={20} aria-hidden="true" /></span>
-        <h4 id="design-development-heading">Design and development</h4></div>
+        <h4 id="design-development-heading" tabIndex={-1}>Design and development</h4></div>
       {source !== null && verified?.can_manage && <button type="button" className="cc-primary" disabled={busy}
         onClick={() => edit({ kind: "create", id: crypto.randomUUID(), source })}><Plus size={16} aria-hidden="true" />New design</button>}
     </header>

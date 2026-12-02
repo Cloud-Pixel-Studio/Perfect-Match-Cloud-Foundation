@@ -328,7 +328,7 @@ export function IdentityShell() {
           {presentedModule === "permissions" && <QMSAccessWorkspace key={`qms-access-${current.id}-${current.role}`} role={current.role} userId={identity.id} tenantId={current.id} onAccessDenied={() => void loadIdentity()} />}
           {presentedModule === "processes" && <ProcessWorkspace key={`processes-${current.id}-${current.role}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} />}
           {presentedModule === "customer-requirements" && <CustomerRequirementsWorkspace
-            key={`customer-requirements-${identity.id}-${current.id}`} tenantId={current.id} preferredUnitId={preferredUnitId}
+            key={`customer-requirements-${identity.id}-${current.id}-${current.role}`} tenantId={current.id} company={current.name} preferredUnitId={preferredUnitId}
             onUnitChange={onUnitChange} onDraftChange={onRequirementDraftChange} />}
           {presentedModule === "controls" && <ControlsWorkspace key={`controls-${current.id}-${current.role}-${activeTarget?.recordId ?? "register"}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onAccessDenied={() => void loadIdentity()} target={activeTarget} />}
           {presentedModule === "internal-audits" && <InternalAuditsWorkspace key={`internal-audits-${current.id}-${current.role}`} preferredUnitId={preferredUnitId} onUnitChange={onUnitChange} onAccessDenied={() => void loadIdentity()} />}

@@ -103,11 +103,14 @@ test("an approved customer request keeps its confirmation and independent review
   state = "reviewer";
   await page.reload();
   await units.selectOption(unit);
+  await workspace.getByRole("button", { name: /Receiving inspection.*Draft/ }).click();
   await workspace.getByRole("button", { name: "Review draft" }).click();
   const decision = workspace.getByRole("form", { name: "Requirement decision" });
   await decision.getByLabel("Decision rationale").fill("Confirmed commitments and checked the customer reference.");
   await decision.getByRole("button", { name: "Record decision" }).click();
-  await expect(workspace.getByText("Approved · Version 2 · Synthetic reviewer", { exact: true })).toBeVisible();
+  const approvedRequest = workspace.getByRole("region", { name: "Receiving inspection", exact: true });
+  await expect(approvedRequest.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(approvedRequest.getByText("Version 2 · Synthetic reviewer", { exact: true })).toBeVisible();
   await workspace.getByRole("button", { name: "Version history" }).click();
   await expect(workspace.getByText(/Version 1 · Draft · Synthetic coordinator/)).toBeVisible();
   const a11y = await new AxeBuilder({ page }).include('[aria-labelledby="customer-requirements-heading"]')
@@ -192,6 +195,7 @@ test("delivery release retains acceptance checks and the independent authorizer"
   const units = workspace.getByLabel("Organizational unit");
   await page.goto(hash);
   await units.selectOption(unit);
+  await workspace.getByRole("button", { name: /Receiving inspection.*Approved/ }).click();
   await workspace.getByRole("button", { name: "Delivery releases", exact: true }).click();
   await releases.getByRole("button", { name: "New delivery release" }).click();
   await expect(units).toBeDisabled();
@@ -213,6 +217,7 @@ test("delivery release retains acceptance checks and the independent authorizer"
   role = "reviewer";
   await page.reload();
   await units.selectOption(unit);
+  await workspace.getByRole("button", { name: /Receiving inspection.*Approved/ }).click();
   await workspace.getByRole("button", { name: "Delivery releases", exact: true }).click();
   await releases.getByRole("button", { name: "Authorize delivery" }).click();
   const decision = releases.getByRole("form", { name: "Delivery release decision" });
@@ -231,6 +236,7 @@ test("delivery release retains acceptance checks and the independent authorizer"
   const before = releaseRequests;
   await page.reload();
   await units.selectOption(unit);
+  await workspace.getByRole("button", { name: /Receiving inspection.*Approved/ }).click();
   await expect(workspace.getByRole("button", { name: "Communications", exact: true })).toBeVisible();
   await expect(workspace.getByRole("button", { name: "Delivery releases", exact: true })).toHaveCount(0);
   expect(releaseRequests).toBe(before);
