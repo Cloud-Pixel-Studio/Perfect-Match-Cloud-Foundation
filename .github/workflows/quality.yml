@@ -48,6 +48,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Visual and accessibility checks with synthetic data
+        id: frontend-visual
+        run: ./scripts/run-web-visual-qa-linux.sh --frontend-only
+      - name: Upload visual test failures
+        if: failure() && steps.frontend-visual.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: frontend-visual-failures
+          path: artifacts/playwright/frontend-only/
 
   shell:
     runs-on: ubuntu-24.04

@@ -1,6 +1,6 @@
 # Estándar visual y de interacción del QMS
 
-Actualizado el 3 de noviembre de 2026. Las nueve referencias visuales aportadas
+Actualizado el 2 de diciembre de 2026. Las nueve referencias visuales aportadas
 por el usuario el 30 de octubre y reafirmadas el 1 de noviembre se mantienen como
 requisitos activos. La identidad del producto sigue siendo sobria y profesional;
 los colores de las referencias son ilustrativos y no sustituyen la marca propia.
@@ -99,11 +99,12 @@ revisión visual, de teclado y de lector de pantalla.
 ## Regresión visual automatizada
 
 Playwright 1.64.1 y `@axe-core/playwright` 4.14.0 son dependencias exclusivas de
-desarrollo. Se conservan seis baselines: catálogo móvil, tablet, escritorio y
-escritorio oscuro; workspace autenticado móvil y escritorio. Cada ejecución
-verifica fuentes cargadas, ausencia de overflow, navegación/foco pertinente,
-axe WCAG A/AA y comparación de screenshots. El workflow de seguridad ejecuta
-este gate contra el runtime desechable antes de escanear las imágenes finales.
+desarrollo. Hay capturas versionadas para catálogo, vistas de trabajo y flujos
+de módulos concretos. Foundation quality ejecuta las pruebas
+`*.frontend.visual.spec.ts` y los recorridos seleccionados con datos sintéticos
+sobre el frontend compilado.
+Foundation security ejecuta el conjunto completo contra el entorno desechable
+con los servicios de identidad y datos antes de escanear las imágenes finales.
 
 Los baselines están bajo `apps/web/e2e/__screenshots__`; traces, videos, reportes
 y capturas de fallo permanecen en `artifacts/` y no se versionan. Una actualización
@@ -125,3 +126,27 @@ conservaron cero hallazgos WCAG A/AA y no presentaron overflow. El recorrido de
 módulos adjunta capturas completas al reporte para inspección. Esto es evidencia
 automatizada y visual acotada, no una declaración de conformidad WCAG ni
 sustituto de pruebas con lector de pantalla y usuarios reales.
+
+## Aceptación de pantallas nuevas y cambios de interfaz
+
+1. Definir la tarea, el rol y el alcance antes del diseño. Usar el patrón de
+   [listado y ficha, formulario o recorrido guiado](../branding/DESIGN-SYSTEM.md)
+   que corresponda. Reutilizar los tokens y controles existentes. Destacar la
+   acción principal y usar términos del dominio.
+2. Revisar 375, 768 y 1280 px y comprobar reflow a 320 px. En listado y ficha
+   móviles, al volver restaurar el foco al elemento de origen y conservar los
+   borradores dentro del mismo contexto. Comprobar claro y oscuro, teclado,
+   nombres accesibles, contraste y movimiento reducido.
+3. Probar los estados pertinentes de carga, vacío, error, éxito y acceso
+   denegado. El estado vacío solo se muestra cuando se confirmó la lectura.
+   Los cambios de empresa o unidad descartan datos y acciones anteriores.
+   Las acciones de escritura se habilitan según la responsabilidad efectiva.
+4. Añadir al PR el recorrido sintético y las capturas del cambio visual. Las
+   nuevas regresiones visuales que funcionan sin servicios de identidad deben
+   quedar en `apps/web/e2e/*.frontend.visual.spec.ts` para entrar en Foundation
+   quality.
+   Documentar resultados de Playwright y axe, revisar manualmente las capturas
+   y registrar por separado las pruebas autenticadas pendientes.
+
+La aceptación automática cubre los casos incluidos. La revisión humana decide
+si las pantallas reflejan los roles, prioridades y estados reales del módulo.

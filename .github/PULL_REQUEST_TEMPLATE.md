@@ -31,7 +31,14 @@ State whether schemas, tenant data, audit history, object storage or commercial 
 
 ## Visual evidence
 
-Link approved baselines or explain why the pull request has no user-interface impact.
+For interface changes, follow the [QMS visual standard](../docs/product/UI_DESIGN_STANDARD.md).
+
+- Affected screens, roles and shared patterns used:
+- Playwright and axe results, including keyboard navigation and applicable access and recovery states:
+- Mobile and desktop captures with synthetic data covering light and dark themes:
+- Authenticated demo checks, including any pending cases:
+
+If the pull request has no user-interface impact, mark this section as not applicable.
 
 ## Human gates
 
