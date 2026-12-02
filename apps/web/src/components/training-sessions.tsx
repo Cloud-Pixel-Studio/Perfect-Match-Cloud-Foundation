@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarPlus } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CalendarDays, CalendarPlus } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
-import { Pagination, scoped, size, usePage, type Course, type Page, type Scoped } from "./training-workspace-data";
+import { Pagination, scoped, size, TrainingReadError, usePage, type Course, type Page, type Scoped } from "./training-workspace-data";
+import { RegisterBack, RegisterEntry, useRegisterNavigation } from "./workspace-register";
 
 type Session = Scoped & {
   course_title: string; course_code: string; starts_at: string; ends_at: string; location: string;
@@ -20,7 +21,7 @@ const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: 
 const showTime = (value: string) => `${date.format(new Date(value))} UTC`;
 const localField = (value: string) => new Date(value).toISOString().slice(0, 16);
 
-export function TrainingSessions({ tenantId }: { tenantId: string }) {
+export function TrainingSessions({ tenantId, onDraftChange }: { tenantId: string; onDraftChange: (active: boolean) => void }) {
   const [list, setList] = useState({ status: "", offset: 0 });
   const [people, setPeople] = useState({ search: "", offset: 0 });
   const [catalog, setCatalog] = useState({ search: "", offset: 0 });
@@ -29,11 +30,16 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
   const [schedule, setSchedule] = useState<"new" | Session | null>(null);
   const [enrolling, setEnrolling] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [lookupRevision, setLookupRevision] = useState(0);
+  const [rosterRevision, setRosterRevision] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const request = useRef<AbortController | null>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const { detailOpen, setDetailOpen, heading, registerHeading, entry, create, openDetail, returnToRegister, returnFromCreate } = useRegisterNavigation();
+  const editing = Boolean(schedule || enrolling);
   const prefix = `/training/${tenantId}`;
   const listParams = new URLSearchParams({ offset: String(list.offset), limit: String(size) });
   if (list.status) listParams.set("status", list.status);
@@ -42,12 +48,12 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
   const selected = rows.find(row => row.id === selectedId) ?? rows[0];
   const selectedPath = selected ? `${prefix}/sessions/${selected.id}` : null;
   const roster = usePage<Attendance, Roster>(tenantId,
-    selectedPath && `${selectedPath}/attendance?offset=${rosterOffset}&limit=${size}`, revision);
+    selectedPath && `${selectedPath}/attendance?offset=${rosterOffset}&limit=${size}`, revision + rosterRevision);
   const candidateParams = new URLSearchParams({ search: people.search, offset: String(people.offset), limit: String(size) });
   const candidates = usePage<Candidate>(tenantId,
-    enrolling && selectedPath ? `${selectedPath}/candidates?${candidateParams}` : null, revision);
+    enrolling && selectedPath ? `${selectedPath}/candidates?${candidateParams}` : null, revision + lookupRevision);
   const courseParams = new URLSearchParams({ search: catalog.search, offset: String(catalog.offset), limit: String(size) });
-  const courses = usePage<Course>(tenantId, schedule === "new" ? `${prefix}/courses?${courseParams}` : null, revision);
+  const courses = usePage<Course>(tenantId, schedule === "new" ? `${prefix}/courses?${courseParams}` : null, revision + lookupRevision);
   const mutable = selected?.status === "scheduled";
   const mayMark = mutable && Date.parse(selected.starts_at) <= now;
   const mayEditSchedule = mutable && roster?.page && roster.page.total === roster.page.pending_count;
@@ -59,8 +65,11 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
     return () => {
       window.clearInterval(timer);
       request.current?.abort();
+      onDraftChange(false);
     };
-  }, []);
+  }, [onDraftChange]);
+  useLayoutEffect(() => onDraftChange(editing || saving), [editing, saving, onDraftChange]);
+  useLayoutEffect(() => { if (schedule || enrolling) editorHeading.current?.focus(); }, [schedule, enrolling]);
 
   function refresh() {
     setNow(Date.now());
@@ -87,14 +96,16 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
         setList({ status: "", offset: 0 });
         setRosterOffset(0);
       }
+      if (list.status === "scheduled" && (path.endsWith("/close") || path.endsWith("/cancel"))) setDetailOpen(false);
       setSchedule(null);
       setEnrolling(false);
       setNotice(message);
       refresh();
     } catch (cause) {
       if (controller.signal.aborted) return;
-      if (cause === 409) {
-        setError("The session or attendance changed. Review the refreshed records before trying again.");
+      if (cause === 409 || cause === 401 || cause === 403) {
+        setError(cause === 409 ? "The session or attendance changed. Review the refreshed records before trying again."
+          : "Training access changed. Check the refreshed sessions before trying again.");
         setSchedule(null);
         setEnrolling(false);
         refresh();
@@ -126,17 +137,8 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
     }
   }
 
-  return <section className="cc-form" aria-labelledby="training-session-heading">
-    <div className="cc-actions">
-      <h3 id="training-session-heading">Training sessions</h3>
-      <button type="button" className="cc-primary" disabled={saving || !!schedule || enrolling} onClick={() => {
-        setCatalog({ search: "", offset: 0 }); setError(""); setSchedule("new");
-      }}><CalendarPlus size={18} aria-hidden="true" /> Schedule session</button>
-    </div>
-    {notice && <p role="status" className="cc-notice">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
-    {schedule && <section className="cc-card cc-form" aria-labelledby="training-session-editor">
-      <h4 id="training-session-editor">{schedule === "new" ? "New training session" : "Reschedule session"}</h4>
+  const scheduleForm = schedule && <section className="cc-form training-editor" aria-labelledby="training-session-editor">
+      <h4 id="training-session-editor" ref={editorHeading} tabIndex={-1}>{schedule === "new" ? "New training session" : "Reschedule session"}</h4>
       {schedule === "new" && <>
         <form className="cc-form" onSubmit={event => {
           event.preventDefault();
@@ -146,7 +148,7 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
           <button className="cc-secondary" type="submit" disabled={saving}>Search courses</button>
         </form>
         {!courses && <p role="status">Loading courses…</p>}
-        {courses?.error && <button type="button" className="cc-secondary" onClick={refresh}>Retry courses</button>}
+        {courses?.error && <button type="button" className="cc-secondary" onClick={() => setLookupRevision(value => value + 1)}>Retry courses</button>}
         {courses?.page && !courses.page.items.length && <p>No active courses match the search. Add a course in Course catalog.</p>}
         <Pagination offset={catalog.offset} hasMore={courses?.page?.has_more} pending={saving}
           onChange={offset => setCatalog(value => ({ ...value, offset }))} />
@@ -167,40 +169,57 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
           defaultValue={schedule === "new" ? "" : schedule.location} /></label>
         <button className="cc-primary" type="submit" disabled={saving}>Save session</button>
       </form>}
-      <button className="cc-secondary" type="button" disabled={saving} onClick={() => setSchedule(null)}>Close schedule form</button>
-    </section>}
+      <button className="cc-secondary" type="button" disabled={saving} onClick={() => { if (schedule === "new") returnFromCreate(); setSchedule(null); }}>Close schedule form</button>
+    </section>;
+
+  return <section className="cc-form" aria-labelledby="training-session-heading">
+    <div className="training-list-heading">
+      <h3 id="training-session-heading">Training sessions</h3>
+      {listData?.page && <button type="button" className="primary-action compact-action" ref={create} disabled={saving || editing} onClick={() => {
+        setCatalog({ search: "", offset: 0 }); setError(""); setSchedule("new"); openDetail();
+      }}><CalendarPlus size={18} aria-hidden="true" /> Schedule session</button>}
+    </div>
+    {notice && <p role="status" className="cc-notice">{notice}</p>}
+    {error && <p role="alert">{error}</p>}
     {!listData && <RecordWorkspaceSkeleton label="Loading training sessions" />}
-    {listData?.error && <div className="cc-card cc-form"><p role="alert">Training sessions could not be loaded.</p>
-      <button className="cc-secondary" type="button" onClick={refresh}>Retry sessions</button></div>}
-    {listData?.page && <div className="cc-split cc-employee-workspace-grid">
-      <section className="cc-card cc-form" aria-labelledby="training-session-list">
-        <h4 id="training-session-list">Browse sessions</h4>
+    {listData?.error && <TrainingReadError subject="Training sessions" status={listData.status} retry={refresh} />}
+    {listData?.page && <div className="shared-record-workspace training-grid"
+      data-view={detailOpen && (selected || schedule === "new") ? "detail" : "register"}>
+      <aside className="cc-card cc-form shared-register-list" aria-labelledby="training-session-list">
+        <h4 id="training-session-list" ref={registerHeading} tabIndex={-1}>Browse sessions</h4>
         <label>Session status<select value={list.status} disabled={saving || !!schedule || enrolling}
-          onChange={event => { setList({ status: event.target.value, offset: 0 }); setRosterOffset(0); }}>
+          onChange={event => { setList({ status: event.target.value, offset: 0 }); setRosterOffset(0); setDetailOpen(false); }}>
           <option value="">All states</option>
           {Object.entries(sessionStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        {rows.length ? <ul className="cc-person-list">{rows.map(row => <li key={row.id}>
-          <button className="cc-pick" type="button" aria-pressed={selected?.id === row.id}
-            disabled={saving || !!schedule || enrolling}
-            onClick={() => { setSelectedId(row.id); setRosterOffset(0); }}>
-            <span><strong>{row.course_title}</strong><small>{showTime(row.starts_at)} · {sessionStates[row.status]}</small></span>
-          </button>
-        </li>)}</ul> : <p>No sessions in this view.</p>}
+        {rows.length ? <ul className="ncr-record-list training-rows" role="list">{rows.map(row => {
+          const active = selected?.id === row.id && schedule !== "new";
+          return <li key={row.id}><RegisterEntry title={row.course_title} code={row.course_code} state={sessionStates[row.status]}
+            detail={showTime(row.starts_at)} icon={<CalendarDays size={17} aria-hidden="true" />} active={active}
+            entryRef={active ? entry : undefined} disabled={saving || (editing && !active)} select={() => {
+              if (!active) { setSelectedId(row.id); setRosterOffset(0); }
+              openDetail();
+            }} /></li>;
+        })}</ul> : <p className="ncr-empty">No sessions in this view.</p>}
         <div className="cc-actions"><button type="button" className="cc-secondary" disabled={saving || !!schedule || enrolling}
           onClick={refresh}>Refresh sessions</button></div>
         <Pagination offset={list.offset} hasMore={listData.page.has_more} pending={saving || !!schedule || enrolling}
-          onChange={offset => { setList(value => ({ ...value, offset })); setRosterOffset(0); }} />
-      </section>
-      {selected && selectedPath && <section className="cc-card cc-form" aria-labelledby="training-session-detail">
-        <span className="cc-chip">{sessionStates[selected.status]}</span>
-        <h4 id="training-session-detail">{selected.course_title}</h4>
-        <dl className="cc-facts">
-          <div><dt>Course code</dt><dd>{selected.course_code}</dd></div>
+          onChange={offset => { setList(value => ({ ...value, offset })); setRosterOffset(0); setDetailOpen(false); }} />
+      </aside>
+      {schedule === "new" ? <section className="cc-card cc-form shared-register-detail" aria-label="Schedule training">{scheduleForm}</section>
+        : selected && selectedPath && <section className="cc-card cc-form shared-register-detail training-record" aria-labelledby="training-session-detail"
+          onFocusCapture={() => { if (!detailOpen) setDetailOpen(true); }}>
+        <RegisterBack label="Back to sessions" disabled={saving} onBack={returnToRegister} />
+        <header className="training-record-heading">
+          <p>{selected.course_code}</p><h4 id="training-session-detail" ref={heading} tabIndex={-1}>{selected.course_title}</h4>
+          <span className="cc-chip">{sessionStates[selected.status]}</span>
+        </header>
+        <dl className="cc-facts training-record-facts">
           <div><dt>Starts</dt><dd>{showTime(selected.starts_at)}</dd></div>
           <div><dt>Ends</dt><dd>{showTime(selected.ends_at)}</dd></div>
           {selected.location && <div><dt>Location</dt><dd>{selected.location}</dd></div>}
         </dl>
+        {scheduleForm}
         {mutable && <div className="cc-actions">
           <button className="cc-primary" type="button" disabled={saving || !!schedule || enrolling} onClick={() => {
             setPeople({ search: "", offset: 0 }); setEnrolling(true);
@@ -215,7 +234,7 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
             onClick={() => void save(`${selectedPath}/close`, "POST", { expected_version: selected.row_version }, "Session closed.", selected.id)}>Close session</button>
         </div>}
         {enrolling && <section className="cc-form" aria-labelledby="training-enrollment-heading">
-          <h5 id="training-enrollment-heading">Enroll an employee with an open assignment</h5>
+          <h5 id="training-enrollment-heading" ref={editorHeading} tabIndex={-1}>Enroll an employee with an open assignment</h5>
           <form className="cc-form" onSubmit={event => {
             event.preventDefault();
             const search = String(new FormData(event.currentTarget).get("search")).trim();
@@ -224,7 +243,7 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
             <button className="cc-secondary" type="submit" disabled={saving}>Search employees</button>
           </form>
           {!candidates && <p role="status">Loading eligible employees…</p>}
-          {candidates?.error && <button type="button" className="cc-secondary" onClick={refresh}>Retry employees</button>}
+          {candidates?.error && <TrainingReadError subject="Eligible employees" status={candidates.status} retry={() => setLookupRevision(value => value + 1)} />}
           {candidates?.page && !candidates.page.items.length && <p>No eligible employees. First assign this course to an active employee.</p>}
           {!!candidates?.page?.items.length && <form aria-label="Enroll employee" className="cc-form" onSubmit={event => {
             event.preventDefault();
@@ -238,10 +257,10 @@ export function TrainingSessions({ tenantId }: { tenantId: string }) {
             onChange={offset => setPeople(value => ({ ...value, offset }))} />
           <button type="button" className="cc-secondary" disabled={saving} onClick={() => setEnrolling(false)}>Close enrollment form</button>
         </section>}
-        <section className="cc-form" aria-labelledby="training-roster-heading">
+        <section className="cc-form training-attendance" aria-labelledby="training-roster-heading">
           <h5 id="training-roster-heading">Attendance</h5>
           {!roster && <p role="status">Loading attendance…</p>}
-          {roster?.error && <button type="button" className="cc-secondary" onClick={refresh}>Retry attendance</button>}
+          {roster?.error && <TrainingReadError subject="Attendance" status={roster.status} retry={() => setRosterRevision(value => value + 1)} />}
           {roster?.page && <>
             <p>{roster.page.total ? `${roster.page.total} enrolled · ${roster.page.pending_count} pending` : "No employees enrolled."}</p>
             {mutable && <p>Record attendance after the start. Close the session after the end once every entry is recorded.</p>}

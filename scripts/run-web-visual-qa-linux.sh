@@ -50,7 +50,7 @@ if [[ ${1:-} == --frontend-only ]]; then
     --workdir /work/apps/web "$playwright_image" \
     ./node_modules/.bin/playwright test --update-snapshots=none \
       'e2e/.*\.frontend\.visual\.spec\.ts$' \
-      'e2e/(company-directory|customer-requirements|design-development|guided-journeys|products|qms-projects)\.experience\.spec\.ts$'
+      'e2e/(company-directory|control-centers|customer-requirements|design-development|guided-journeys|products|qms-projects)\.experience\.spec\.ts$'
   exit 0
 fi
 

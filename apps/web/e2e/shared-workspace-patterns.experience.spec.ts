@@ -52,6 +52,7 @@ async function fixture(page: Page, hash: string, role = "member") {
     }
     state.reads.push(`${path}${url.search}`);
     if (path === "/auth/me") return reply({ id: user, current_tenant_id: company, display_name: "Synthetic member" });
+    if (path === `/training/${company}/courses` || path === `/training/${company}/sessions`) return reply({ items: [], has_more: false });
     if (path === "/auth/tenants") return reply([{ id: company, name: "Synthetic quality company", slug: "synthetic", role }]);
     if (path === "/qms-access/active-capabilities") return reply({ capabilities: caps });
     if (path === "/qms-access/effective") return reply({

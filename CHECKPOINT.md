@@ -1,5 +1,11 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Interfaz de Formación · 2 diciembre 2026
+- Cursos, asignaciones y sesiones comparten listado y ficha. En móvil se alternan con retorno del foco. El directorio abre el listado del empleado. Seguimiento abre la asignación exacta y descarta respuestas que no correspondan al destino.
+- Las fichas muestran plazos, fechas y estados. Las acciones de asistencia, competencia y acuse quedan junto al registro. Los borradores de curso, cierre, programación, inscripción y evidencia bloquean cambios de vista o empresa. Ante una pérdida de acceso se puede descartar el borrador.
+- Pasaron 382 unitarias, lint, tipos, compilación y 63 recorridos en Chromium macOS con API simulada. Axe y capturas comparadas cubren la asignación clara a 375 px y la sesión oscura a 1280 px. Pasaron reflow a 320 px, selección a 768 px y pérdida de acceso durante una evaluación. La regresión de Formación entra en Foundation quality. La validación con identidad real en la demo sigue pendiente.
+- Respaldo cifrado `CP-TRAINING-UX-00-20261202T125515Z` descifrado y cotejado. Rama `codex/training-workspace-ux` sobre el PR #83.
+
 ## Interfaz de Requisitos del cliente · 2 diciembre 2026
 - El registro comparte encabezado, filas y ficha adaptable, con filtro de la página. La ficha destaca la versión, la última aprobación y la comunicación pendiente. Diseño, liberaciones y el historial tienen secciones propias según permisos.
 - Al volver al listado en móvil se conserva el borrador y se recupera el foco. Reintentar el historial conserva la edición. Se rechazan resultados de otra unidad y se distinguen la denegación y el error de verificación.

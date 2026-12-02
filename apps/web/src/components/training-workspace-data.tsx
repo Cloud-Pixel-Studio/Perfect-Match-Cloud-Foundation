@@ -14,6 +14,13 @@ export type Page<T> = { items: T[]; has_more: boolean };
 type Loaded<P> = { key: string; page?: P; error?: boolean; status?: number };
 export const size = 25;
 
+export function TrainingReadError({ subject, status, retry }: { subject: string; status?: number; retry: () => void }) {
+  return <div className="cc-card cc-form" role="alert">
+    <strong>{status === 401 ? "Session expired" : status === 403 ? "Access required" : `${subject} could not be verified`}</strong>
+    <button type="button" className="secondary-action compact-action training-retry" onClick={retry}>Retry</button>
+  </div>;
+}
+
 export function EvidenceLink({ evidence }: { evidence: EvidenceReference }) {
   const documentId = encodeURIComponent(evidence.document_id);
   const revisionId = encodeURIComponent(evidence.revision_id);

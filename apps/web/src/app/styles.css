@@ -220,6 +220,27 @@ button, input, select { font: inherit; }
 .requirement-grid :is(h3, h4, .requirement-editor, .ncr-case-back, .shared-register-entry) { scroll-margin-block-start: 11rem; }
 .requirement-grid :is(h3, h4, form):focus-visible { outline: 2px solid var(--pm-focus); outline-offset: 3px; }
 .requirement-register .ncr-case-back { display: none; }
+.training-workspace .shared-workspace-heading { margin-bottom: var(--pm-space-3); }
+.training-grid { display: grid; grid-template-columns: minmax(15rem, .82fr) minmax(0, 1.7fr); gap: var(--pm-space-4); align-items: start; }
+.training-grid > * { min-width: 0; }
+.training-grid .shared-register-search > label { flex-basis: 7rem; }
+.training-rows { list-style: none; margin: 0; padding: 0; }
+.training-rows .shared-register-entry { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 44px; align-items: start; }
+.training-rows .ncr-case-meta > :empty { display: none; }
+.training-list-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--pm-space-3); }
+.training-record-heading :is(h3, h4, p) { margin: 0; overflow-wrap: anywhere; }
+.training-workspace .training-record-heading :is(h3, h4) { font-size: clamp(1.15rem, 2.2vw, var(--pm-text-xl)); margin-block: var(--pm-space-1) var(--pm-space-2); letter-spacing: -.02em; }
+.training-record-facts { margin: 0; padding: var(--pm-space-4); background: var(--pm-bg); border: 1px solid var(--pm-border); border-radius: var(--pm-radius-md); }
+.training-workspace :is(.cc-actions, .training-attention) .compact-action { min-height: 44px; margin: 0; }
+.training-editor { padding: var(--pm-space-3); border: 1px solid var(--pm-border); border-radius: var(--pm-radius-md); }
+.training-grid :is(h3, h4, h5, .training-editor, .shared-register-entry) { scroll-margin-block-start: 11rem; }
+.training-grid :is(h3, h4, h5, form):focus-visible { outline: 2px solid var(--pm-focus); outline-offset: 3px; }
+.training-grid .ncr-case-back { display: none; }
+.training-retry { justify-self: start; }
+.training-urgency { display: block; color: var(--pm-danger); font-size: var(--pm-text-xs); }
+.training-attention [data-attention="overdue"] { color: var(--pm-danger); }
+.training-attention [data-attention="due_today"], .training-attention [data-attention="pending"] { color: var(--pm-warning); }
+.training-attendance { padding-top: var(--pm-space-3); border-top: 1px solid var(--pm-border); }
 @media (max-width: 800px) {
   .shared-register-toolbar { grid-template-columns: minmax(0, 1fr); }
   .shared-record-workspace[data-view="register"] .shared-register-detail,
@@ -229,6 +250,11 @@ button, input, select { font: inherit; }
   .requirement-grid { grid-template-columns: minmax(0, 1fr); }
   .requirement-register .ncr-case-back { display: inline-flex; justify-self: start; }
   .requirement-register[data-view="detail"] .requirement-sections { display: flex; }
+  .training-grid { grid-template-columns: minmax(0, 1fr); }
+  .training-grid .ncr-case-back { display: inline-flex; justify-self: start; }
+  .training-grid .ncr-case-back, .training-views button { margin: 0; }
+  .training-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .training-views button { padding-inline: var(--pm-space-2); }
 }
 @media (max-width: 600px) {
   .shared-register-switcher button { flex: 1 1 auto; }
