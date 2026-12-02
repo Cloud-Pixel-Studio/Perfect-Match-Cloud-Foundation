@@ -21,6 +21,11 @@ jobs:
           version: "0.12.10"
           enable-cache: true
       - run: uv sync --frozen
+      - name: Verify API container dependency export
+        working-directory: .
+        run: |
+          uv export --project apps/api --frozen --no-dev --no-emit-project --format requirements-txt --output-file apps/api/requirements-runtime.txt >/dev/null
+          git diff --exit-code -- apps/api/requirements-runtime.txt
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy src tests

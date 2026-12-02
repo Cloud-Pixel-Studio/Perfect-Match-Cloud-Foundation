@@ -1,5 +1,10 @@
 # Perfect Match QMS — continuidad ·22 noviembre2026
 
+## Auditoría de dependencias para Formación · 2 diciembre 2026
+- OpenGrep pasó en GitHub en el PR #85. La auditoría posterior de JavaScript detectó `cross-spawn` 7.0.6 mediante ESLint. Se fijó la versión corregida 7.1.0 para la rama 7.x y se mantuvo el control de gravedad. [Aviso oficial](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
+- pnpm 12.3.4 instaló el lockfile congelado, comprobó que ESLint resuelva 7.1.0 y aprobó la auditoría local. Pasaron 382 pruebas web y la compilación. Validación integrada y promoción a la demo siguen pendientes.
+- Respaldo cifrado `CP-TRAINING-DEPS-00-20261202T131952Z` descifrado y cotejado. Rama `codex/training-dependency-audit` sobre el PR #85.
+
 ## Validación autenticada de Formación · 2 diciembre 2026
 - En el PR #84, OpenGrep omitía parte de `training.py` por la sintaxis del alias de tipos. El error detenía el flujo antes del runtime con identidad. El alias conserva la misma unión, con sintaxis que el analizador puede leer.
 - El SAST estricto local cubrió 167 archivos con 0 hallazgos. Pasaron las pruebas de reglas de OpenGrep, Ruff, mypy y 162 pruebas de API. Las 810 pruebas que requieren su entorno de integración se omitieron localmente.
