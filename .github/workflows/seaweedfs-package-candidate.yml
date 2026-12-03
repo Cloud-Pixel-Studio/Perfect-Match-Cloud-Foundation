@@ -1,0 +1,113 @@
+name: SeaweedFS package patch evaluation
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/seaweedfs-package-candidate.yml
+      - scripts/trivy_cve_inventory.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE_IMAGE: pmcloud-seaweedfs-candidate:${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build only the disposable candidate
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          docker build --platform linux/amd64 --tag "$CANDIDATE_IMAGE" - <<'DOCKERFILE'
+          FROM chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+          RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
+          DOCKERFILE
+          docker image inspect "$CANDIDATE_IMAGE" --format '{{.Id}}' > artifacts/candidate-config-id.txt
+          docker run --rm --network none --entrypoint weed "$CANDIDATE_IMAGE" version | tee artifacts/seaweedfs-version.txt
+          docker run --rm --network none --entrypoint apk "$CANDIDATE_IMAGE" info -v \
+            busybox busybox-binsh libcrypto3 libssl3 ssl_client | tee artifacts/seaweedfs-packages.txt
+      - name: Scan the local candidate image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.74.0
+          scan-type: image
+          image-ref: ${{ env.CANDIDATE_IMAGE }}
+          scanners: vuln
+          format: json
+          exit-code: '0'
+          output: artifacts/seaweedfs-candidate.json
+      - name: Enforce the same release severity threshold on the candidate
+        run: |
+          set -euo pipefail
+          config_id=$(cat artifacts/candidate-config-id.txt)
+          [[ "$config_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -e --arg tag "$CANDIDATE_IMAGE" --arg id "$config_id" '
+            .ArtifactName == $tag and .Metadata.ImageID == $id and
+            any(.Results[]; .Class == "os-pkgs" and .Type == "alpine" and (.Target | type == "string" and length > 0))
+          ' artifacts/seaweedfs-candidate.json >/dev/null
+          python3 scripts/trivy_cve_inventory.py \
+            --report "seaweedfs-candidate-config@$config_id" artifacts/seaweedfs-candidate.json \
+            --output artifacts/seaweedfs-candidate-inventory.json
+          jq -e '.high_or_critical_count == 0' artifacts/seaweedfs-candidate-inventory.json >/dev/null
+      - name: Verify authenticated access to private synthetic files
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch=$(mktemp -d)
+          container=''
+          trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$scratch"' EXIT
+          access_key=$(openssl rand -hex 14)
+          secret_key=$(openssl rand -hex 32)
+          export access_key secret_key
+          jq -n '{identities: [{name: "synthetic-ci", credentials: [{accessKey: env.access_key, secretKey: env.secret_key}], actions: ["Admin", "Read", "List", "Write"]}]}' > "$scratch/identity.json"
+          # The vendor entrypoint drops to the seaweed user. The shell's private
+          # directory protects the file on the runner, and only the file is mounted.
+          chmod 0644 "$scratch/identity.json"
+          container=$(docker run -d --hostname seaweedfs --publish 127.0.0.1::8333 \
+            --mount "type=bind,src=$scratch/identity.json,dst=/etc/seaweedfs/s3.json,readonly" \
+            "$CANDIDATE_IMAGE" server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 \
+            -master.volumeSizeLimitMB=256 -master.telemetry=false -s3.config=/etc/seaweedfs/s3.json)
+          binding=$(docker port "$container" 8333/tcp)
+          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          endpoint="http://$binding"
+          signed_request() {
+            printf 'user = "%s:%s"\n' "$access_key" "$secret_key" |
+              curl --config - --aws-sigv4 'aws:amz:us-east-1:s3' --silent --show-error \
+                --fail --max-time 45 "$@"
+          }
+          for attempt in $(seq 1 40); do
+            if signed_request --max-time 5 "$endpoint/" --output /dev/null 2>/dev/null; then break; fi
+            if [[ "$attempt" == 40 ]]; then
+              docker inspect "$container" --format 'Synthetic SeaweedFS state: {{.State.Status}}, exit: {{.State.ExitCode}}'
+              echo '::error::Synthetic SeaweedFS did not accept a signed readiness request'
+              exit 1
+            fi
+            sleep 1
+          done
+          printf 'Perfect Match QMS synthetic private storage check\n' > "$scratch/source.txt"
+          echo 'Creating the synthetic private bucket'
+          signed_request --request PUT "$endpoint/qms-synthetic-evidence" --output /dev/null
+          object="$endpoint/qms-synthetic-evidence/document.txt"
+          echo 'Writing and reading the synthetic object'
+          signed_request --request PUT --data-binary "@$scratch/source.txt" "$object" --output /dev/null
+          signed_request "$object" --output "$scratch/download.txt"
+          cmp "$scratch/source.txt" "$scratch/download.txt"
+          anonymous_status=$(curl --silent --show-error --max-time 5 --output "$scratch/anonymous.txt" --write-out '%{http_code}' "$object")
+          [[ "$anonymous_status" == 403 ]]
+          printf '{"signed_write":true,"signed_read_matches":true,"anonymous_read_status":%s}\n' \
+            "$anonymous_status" > artifacts/seaweedfs-private-storage-check.json
+      - name: Upload evidence for the candidate
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: seaweedfs-package-candidate-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
