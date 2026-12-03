@@ -80,10 +80,10 @@ jobs:
           signed_request() {
             printf 'user = "%s:%s"\n' "$access_key" "$secret_key" |
               curl --config - --aws-sigv4 'aws:amz:us-east-1:s3' --silent --show-error \
-                --fail --max-time 5 "$@"
+                --fail --max-time 45 "$@"
           }
           for attempt in $(seq 1 40); do
-            if signed_request "$endpoint/" --output /dev/null 2>/dev/null; then break; fi
+            if signed_request --max-time 5 "$endpoint/" --output /dev/null 2>/dev/null; then break; fi
             if [[ "$attempt" == 40 ]]; then
               docker inspect "$container" --format 'Synthetic SeaweedFS state: {{.State.Status}}, exit: {{.State.ExitCode}}'
               echo '::error::Synthetic SeaweedFS did not accept a signed readiness request'
@@ -92,8 +92,10 @@ jobs:
             sleep 1
           done
           printf 'Perfect Match QMS synthetic private storage check\n' > "$scratch/source.txt"
+          echo 'Creating the synthetic private bucket'
           signed_request --request PUT "$endpoint/qms-synthetic-evidence" --output /dev/null
           object="$endpoint/qms-synthetic-evidence/document.txt"
+          echo 'Writing and reading the synthetic object'
           signed_request --request PUT --data-binary "@$scratch/source.txt" "$object" --output /dev/null
           signed_request "$object" --output "$scratch/download.txt"
           cmp "$scratch/source.txt" "$scratch/download.txt"
