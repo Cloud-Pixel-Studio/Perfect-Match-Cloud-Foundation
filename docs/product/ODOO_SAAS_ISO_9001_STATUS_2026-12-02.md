@@ -105,6 +105,12 @@ Si un PDF queda sin confirmar, la tanda se detiene y conserva la selección en l
 
 [Carga interrumpida en escritorio claro](reviews/2026-12-03/document-bulk-pdfs/migration-bulk-pdfs-light.png) · [Carga interrumpida en móvil oscuro](reviews/2026-12-03/document-bulk-pdfs/migration-bulk-pdfs-dark.png)
 
+## Importación de evidencia vinculada a controles
+
+`POST /control-instance-evidence/import-batches` aplica hasta 50 registros a borradores vacíos de una implementación de control activa. La operación exige `projects.manage` y `control_instances.manage` en la unidad. Cada fila identifica el requisito de evidencia de destino por su ID de evidencia, el identificador y control de origen, y un resumen o una revisión documental. Los enlaces documentales exigen lectura de Documentos y una revisión liberada y limpia en el mismo proceso.
+
+La API conserva el sistema, identificador y control originales. Una colisión revierte el lote completo junto con sus eventos de auditoría. El autor puede repetir el mismo envío y recuperar el recibo con `GET /control-instance-evidence/import-batches/{batch_id}?unit_id=…`. Las evidencias siguen en borrador y pasan por el envío y la revisión ordinarios. Quedan pendientes el asistente de mapeo en navegador, la importación del historial de versiones y la conciliación de evidencias fuera de una implementación de control.
+
 ## Trabajo para superar la referencia funcional
 
 Los 20 addons son el inventario de referencia. Para planificar la entrega, las brechas principales se agrupan en seis frentes con una prueba de salida concreta:

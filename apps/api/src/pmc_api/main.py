@@ -27,6 +27,7 @@ from pmc_api.design_development import router as design_development_router
 from pmc_api.document_import_reviews import router as document_import_reviews_router
 from pmc_api.documents import router as documents_router
 from pmc_api.employees import router as employees_router
+from pmc_api.evidence_import import router as evidence_import_router
 from pmc_api.internal_audit_agenda import router as internal_audit_agenda_router
 from pmc_api.internal_audit_competence import router as internal_audit_competence_router
 from pmc_api.internal_audit_criteria import router as internal_audit_criteria_router
@@ -127,6 +128,7 @@ app.include_router(controls_router)
 app.include_router(control_definitions_router)
 app.include_router(control_instance_activities_router)
 app.include_router(control_instance_evidence_router)
+app.include_router(evidence_import_router)
 app.include_router(documents_router)
 app.include_router(document_import_reviews_router)
 app.include_router(internal_audits_router)
