@@ -86,6 +86,15 @@
 .guide-import-lookup form { margin-top: var(--pm-space-3); }
 .guide-import-files, .guide-import-reconciliation { min-width: 0; border-top: 1px solid var(--pm-border); padding-top: var(--pm-space-4); }
 .guide-import-reconciliation h6[tabindex] { scroll-margin-block-start: 11rem; }
+.guide-evidence-import h6[tabindex] { scroll-margin-block-start: 11rem; }
+.guide-evidence-import h6 { margin: 0; font-size: var(--pm-text-sm); }
+.guide-evidence-import p { margin: 0; }
+.guide-evidence-import details > p { margin-top: var(--pm-space-2); }
+.guide-evidence-import select { width: 100%; min-width: 0; }
+.guide-evidence-import :is(li, code, summary) { overflow-wrap: anywhere; }
+.guide-evidence-mapping { margin: 0; padding-inline-start: var(--pm-space-5); }
+.guide-evidence-mapping li > label { display: block; margin-top: var(--pm-space-2); }
+.guide-evidence-mapping li p { white-space: pre-wrap; }
 .guide-bulk-pdfs { padding: var(--pm-space-3); border: 1px solid var(--pm-border); border-radius: var(--pm-radius-md); }
 .guide-bulk-pdfs section { margin-top: var(--pm-space-3); }
 .guide-import .guide-import-file-detail { margin: 0; }

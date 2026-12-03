@@ -2,7 +2,7 @@ export type GuideResource = "processes" | "documents" | "implementations" | "ris
 export type GuideUnit = { id: string; code: string; name: string };
 export type GuideRecord = { id: string; code: string; name: string; state: string; qualified: boolean };
 export type ResourceObservation = { kind: "loaded"; records: GuideRecord[]; limited: boolean } | { kind: "restricted" | "unavailable" };
-export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; canImportDocuments: boolean; canReviewDocumentImports: boolean; canReadImportFiles: boolean; resources: Record<GuideResource, ResourceObservation> };
+export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; canImportDocuments: boolean; canReviewDocumentImports: boolean; canReadImportFiles: boolean; canImportEvidence: boolean; resources: Record<GuideResource, ResourceObservation> };
 export class GuideAccessError extends Error {
   constructor(public status: number) { super("The guide context could not be verified."); this.name = "GuideAccessError"; }
 }
@@ -16,7 +16,7 @@ export function isDocumentImportAccessLost(error: unknown) {
 type Context = { tenantId: string; userId: string; unitId: string };
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-const label = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+const label = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && Array.from(value).length <= max;
 const member = (value: unknown, choices: readonly string[]): value is string => typeof value === "string" && choices.includes(value);
 const uniqueIds = (rows: { id: string }[]) => new Set(rows.map(row => row.id.toLowerCase())).size === rows.length;
 const invalid = () => new GuideAccessError(409);
@@ -26,6 +26,7 @@ const contextCapabilities = ["context.read", "context.manage", "context.review"]
 const migrationDestinationCapabilities = ["projects.read", "projects.manage", "processes.read", "documents.read"];
 const documentImportCapabilities = [...migrationDestinationCapabilities, "documents.author"];
 const documentImportReviewCapabilities = ["projects.read", "documents.review"];
+const evidenceImportCapabilities = ["projects.manage", "control_instances.read", "control_instances.manage"];
 const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage",
   "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review",
   "product_releases.read", "product_releases.manage", "product_releases.authorize",
@@ -276,6 +277,89 @@ export async function attachDocumentImportPdf(context: Context, entry: ImportRec
   if (response.status !== 202) throw new DocumentImportResponseError(response.status);
 }
 
+export const evidenceControlPageSize = 50;
+export type EvidenceImportBatch = {
+  batch_id: string; control_instance_id: string; source_system: string;
+  rows: { evidence_id: string; source_id: string; source_control: string; evidence_summary: string }[];
+};
+export type EvidenceImportReceipt = {
+  batch_id: string; control_instance_id: string;
+  entries: { ordinal: number; evidence_id: string; source_system: string; source_id: string; source_control: string }[];
+};
+export type EvidenceImportSlot = { id: string; name: string; sequence: number };
+
+async function verifyEvidenceImportScope(context: Context, signal: AbortSignal, request: typeof fetch) {
+  const caps = await checkUnitAccess(context, signal, request);
+  if (!evidenceImportCapabilities.every(capability => caps.has(capability))) throw new GuideAccessError(403);
+}
+
+export async function loadEvidenceImportControls(context: Context, search: string, offset: number, signal: AbortSignal, request: typeof fetch = fetch) {
+  await verifyEvidenceImportScope(context, signal, request);
+  const query = new URLSearchParams({ unit_id: context.unitId, limit: String(evidenceControlPageSize), offset: String(offset), search });
+  const data = await read(`/control-instances?${query}`, signal, request);
+  if (!Array.isArray(data) || data.length > evidenceControlPageSize) throw unavailable();
+  const rows = data.map(row => record(row, "implementations", context));
+  if (!uniqueIds(rows) || rows.some(row => row.state.endsWith("(archived)"))) throw unavailable();
+  await verifyEvidenceImportScope(context, signal, request);
+  return { rows: rows.filter(row => row.state !== "not_applicable"), limited: rows.length === evidenceControlPageSize };
+}
+
+export async function loadEvidenceImportSlots(context: Context, instanceId: string, signal: AbortSignal, request: typeof fetch = fetch) {
+  if (!uuid(instanceId)) throw invalid();
+  await verifyEvidenceImportScope(context, signal, request);
+  const data = await read(`/control-instance-evidence?instance_id=${instanceId}&limit=200`, signal, request);
+  if (!Array.isArray(data) || data.length > 200 || !data.every(row => object(row)
+    && row.control_instance_id === instanceId && uuid(row.id) && label(row.name, 160)
+    && typeof row.sequence === "number" && Number.isSafeInteger(row.sequence) && row.sequence >= 0
+    && typeof row.row_version === "number" && Number.isSafeInteger(row.row_version) && row.row_version >= 1
+    && member(row.status, ["draft", "submitted", "accepted", "rejected"])
+    && typeof row.evidence_summary === "string" && (row.document_id === null || uuid(row.document_id))
+    && (row.document_revision_id === null || uuid(row.document_revision_id)))) throw unavailable();
+  if (!uniqueIds(data as { id: string }[])) throw unavailable();
+  await verifyEvidenceImportScope(context, signal, request);
+  const eligible: EvidenceImportSlot[] = data.filter(row => row.status === "draft" && row.row_version === 1
+    && row.evidence_summary === "" && row.document_id === null && row.document_revision_id === null)
+    .map(({ id, name, sequence }) => ({ id, name, sequence }));
+  return { eligible, limited: data.length === 200 };
+}
+
+export async function requestEvidenceImport(context: Context, command: { batchId: string } | { batch: EvidenceImportBatch; csrf: string }, signal: AbortSignal, request: typeof fetch = fetch): Promise<EvidenceImportReceipt> {
+  const batchId = "batch" in command ? command.batch.batch_id : command.batchId;
+  if (!uuid(batchId)) throw new GuideAccessError(422);
+  if ("csrf" in command && !/^[A-Za-z0-9_-]{20,256}$/.test(command.csrf)) throw new GuideAccessError(403);
+  await verifyEvidenceImportScope(context, signal, request);
+  checkAbort(signal);
+  const path = "/api/identity/control-instance-evidence/import-batches";
+  const response = await request("batch" in command ? path : `${path}/${batchId}?unit_id=${context.unitId}`, {
+    credentials: "include", cache: "no-store", signal,
+    ...("batch" in command ? { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": command.csrf },
+      body: JSON.stringify({ ...command.batch, unit_id: context.unitId }) } : {}),
+  });
+  if (response.status !== 200 && (!("batch" in command) || response.status !== 201)) throw new DocumentImportResponseError(response.status);
+  if (response.headers.get("X-Tenant-ID") !== context.tenantId) throw invalid();
+  const data: unknown = await response.json();
+  checkAbort(signal);
+  if (!object(data) || data.batch_id !== batchId || data.unit_id !== context.unitId || !uuid(data.control_instance_id)
+    || !Array.isArray(data.entries) || !data.entries.length || data.entries.length > documentImportLimit
+    || ("batch" in command && (data.control_instance_id !== command.batch.control_instance_id || data.entries.length !== command.batch.rows.length))) throw unavailable();
+  const entries: EvidenceImportReceipt["entries"] = data.entries.map((item: unknown, index) => {
+    if (!object(item) || item.ordinal !== index + 1 || !uuid(item.evidence_id)
+      || !label(item.source_system, 80) || !label(item.source_id, 120) || !label(item.source_control, 120)) throw unavailable();
+    if ("batch" in command) {
+      const expected = command.batch.rows[index];
+      if (item.source_system !== command.batch.source_system || item.source_id !== expected.source_id
+        || item.source_control !== expected.source_control || item.evidence_id !== expected.evidence_id) throw unavailable();
+    }
+    return { ordinal: index + 1, evidence_id: item.evidence_id, source_system: item.source_system,
+      source_id: item.source_id, source_control: item.source_control };
+  });
+  if (new Set(entries.map(row => row.evidence_id.toLowerCase())).size !== entries.length
+    || new Set(entries.map(row => row.source_id)).size !== entries.length
+    || entries.some(row => row.source_system !== entries[0].source_system)) throw unavailable();
+  await verifyEvidenceImportScope(context, signal, request);
+  return { batch_id: batchId, control_instance_id: data.control_instance_id, entries };
+}
+
 /** Unit observations only. No record count completes a project, requirement or ISO assessment. */
 export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, request: typeof fetch = fetch): Promise<GuideSnapshot> {
   const caps = await checkUnitAccess(context, signal, request);
@@ -303,5 +387,6 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"),
     canCheckMigrationDestination: migrationDestinationCapabilities.every(cap => caps.has(cap)),
     canImportDocuments: documentImportCapabilities.every(cap => caps.has(cap)),
-    canReviewDocumentImports: documentImportReviewCapabilities.every(cap => caps.has(cap)), canReadImportFiles: caps.has("documents.read"), resources: observations };
+    canReviewDocumentImports: documentImportReviewCapabilities.every(cap => caps.has(cap)), canReadImportFiles: caps.has("documents.read"),
+    canImportEvidence: evidenceImportCapabilities.every(cap => caps.has(cap)), resources: observations };
 }

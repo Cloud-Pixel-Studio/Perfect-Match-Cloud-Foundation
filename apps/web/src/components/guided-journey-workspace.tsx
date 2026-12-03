@@ -12,6 +12,7 @@ import { ManagementReviews } from "./management-reviews";
 import { WorkspaceHeader } from "./workspace-register";
 import { DocumentMigrationPreflight } from "./document-migration-preflight";
 import { DocumentMigrationReviewRegister } from "./document-migration-review-register";
+import { EvidenceMigrationImport } from "./evidence-migration-import";
 import type { ProjectDetail, ProjectMember, ProjectStep } from "../lib/qms-projects";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 
@@ -117,6 +118,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const canCheckMigrationDestination = snapshot?.unitId === unitId && snapshot.canCheckMigrationDestination;
   const canImportDocuments = snapshot?.unitId === unitId && snapshot.canImportDocuments;
   const canReviewDocumentImports = snapshot?.unitId === unitId && snapshot.canReviewDocumentImports;
+  const canImportEvidence = snapshot?.unitId === unitId && snapshot.canImportEvidence;
 
   useLayoutEffect(() => {
     if (stepFocusPending.current) {
@@ -341,6 +343,10 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
             <DocumentMigrationReviewRegister key={`${unitId}:${canReviewDocumentImports}`} context={projectContext}
               canReview={canReviewDocumentImports} canReadFiles={snapshot?.canReadImportFiles === true}
               disabled={importBusy} onBusy={setReviewBusy} onAccessLost={invalidateAccess} />}
+          {journey.id === "migrate" && step.id === "control-implementation" && unit && !accessError && canImportEvidence && project?.status !== "archived" &&
+            <EvidenceMigrationImport key={`${unitId}:${project?.id ?? "guide"}`} context={projectContext}
+              unitName={`${unit.code} · ${unit.name}`} disabled={editingProject && !importBusy}
+              onBusy={setImportBusy} onAccessLost={invalidateAccess} />}
 
           {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing && !managementEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && observation.kind !== "feature_pending"}>
