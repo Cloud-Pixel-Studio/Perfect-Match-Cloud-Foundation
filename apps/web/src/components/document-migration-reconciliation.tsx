@@ -6,7 +6,8 @@ import {
   parseSourceManifest, reconcileDocumentBatch, reconciliationLabels, sourceManifestTemplate,
   type CheckedSourceManifest, type DocumentReconciliation,
 } from "../lib/document-migration-reconciliation";
-import { isDocumentImportAccessLost, loadDocumentImportFiles, type ImportReceipt } from "../lib/guided-journey-data";
+import { DocumentImportResponseError, isDocumentImportAccessLost, loadDocumentImportFiles, type ImportReceipt } from "../lib/guided-journey-data";
+import { reviewLabels, reviewSubmission, submitMigrationReview, type ReviewSubmission, type ReviewView } from "../lib/document-migration-review";
 import type { ProjectContext } from "../lib/qms-projects";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
@@ -14,6 +15,7 @@ type Props = {
   context: ProjectContext;
   receipt: ImportReceipt;
   disabled: boolean;
+  readCsrf: () => string;
   onBusy: (busy: boolean) => void;
   onAccessLost: () => void;
 };
@@ -28,16 +30,19 @@ function downloadReport(report: DocumentReconciliation) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function DocumentMigrationReconciliation({ context, receipt, disabled, onBusy, onAccessLost }: Props) {
+export function DocumentMigrationReconciliation({ context, receipt, disabled, readCsrf, onBusy, onAccessLost }: Props) {
   const [manifest, setManifest] = useState<CheckedSourceManifest | { error: string } | null>(null);
   const [report, setReport] = useState<DocumentReconciliation | null>(null);
   const [reading, setReading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
+  const [pending, setPending] = useState<ReviewSubmission | null>(null);
+  const [submitted, setSubmitted] = useState<ReviewView | null>(null);
   const selection = useRef(0);
   const request = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const acknowledged = useRef<HTMLParagraphElement>(null);
   useEffect(() => () => {
     selection.current += 1;
     request.current?.abort();
@@ -45,6 +50,9 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, on
   useEffect(() => {
     if (report) resultHeading.current?.focus();
   }, [report]);
+  useEffect(() => {
+    if (submitted) acknowledged.current?.focus();
+  }, [submitted]);
 
   async function chooseManifest(event: ChangeEvent<HTMLInputElement>) {
     if (request.current) return;
@@ -52,6 +60,8 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, on
     const version = ++selection.current;
     setManifest(null);
     setReport(null);
+    setPending(null);
+    setSubmitted(null);
     setError("");
     if (!file || !/\.csv$/i.test(file.name) || file.size > inventoryByteLimit) {
       setReading(false);
@@ -80,6 +90,8 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, on
     selection.current += 1;
     setManifest(null);
     setReport(null);
+    setPending(null);
+    setSubmitted(null);
     setReading(false);
     setError("");
     if (input.current) {
@@ -116,6 +128,38 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, on
     }
   }
 
+  async function sendForReview() {
+    if (disabled || request.current || !report || report.summary.needs_review || !manifest || "error" in manifest) return;
+    const submission = pending ?? reviewSubmission(receipt.batch_id, crypto.randomUUID(), manifest);
+    const controller = new AbortController();
+    request.current = controller;
+    setChecking(true);
+    onBusy(true);
+    setPending(submission);
+    setError("");
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
+      const result = await submitMigrationReview(context, submission, readCsrf(), signal);
+      if (controller.signal.aborted) return;
+      setSubmitted(result);
+      setPending(null);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      if (isDocumentImportAccessLost(cause)) onAccessLost();
+      else if (cause instanceof DocumentImportResponseError && cause.status < 500 && cause.status !== 408) {
+        setPending(null);
+        setError(cause.status === 409 ? "The destination changed or a review already exists. Refresh the comparison and check your reviews."
+          : "The submission was rejected. Verify the comparison before sending it again.");
+      } else setError("The submission could not be confirmed. Retry the same submission or check your reviews by batch ID.");
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) {
+        setChecking(false);
+        onBusy(false);
+      }
+    }
+  }
+
   const differences = report?.rows.filter(row => row.findings.length > 0) ?? [];
 
   return <section className="guide-import-reconciliation cc-form" aria-labelledby="guide-reconciliation-heading" aria-busy={reading || checking}>
@@ -131,7 +175,7 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, on
       disabled={checking || disabled} onChange={chooseManifest} />
     {reading && <p role="status">Reading the source manifest…</p>}
     {(error || manifest && "error" in manifest) && <p role="alert" className="denied-state">{error || (manifest && "error" in manifest && manifest.error)}</p>}
-    {checking && <RecordWorkspaceSkeleton label="Comparing the latest batch status" />}
+    {checking && <RecordWorkspaceSkeleton label="Checking the latest migration status" />}
     {manifest && "rows" in manifest && !report && <div className="cc-actions">
       <button className="primary-action compact-action" type="button" disabled={checking || disabled} onClick={() => void compare()}>Compare batch</button>
     </div>}
@@ -147,10 +191,15 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, on
           <small>{row.findings.map(finding => reconciliationLabels[finding]).join(" · ")}</small></li>)}
       </ul>}
       <p>Compared at <time dateTime={report.observed_at}>{new Date(report.observed_at).toLocaleString()}</time>. Download the report for an independent review.</p>
+      {submitted && <p role="status" ref={acknowledged} tabIndex={-1}>Review recorded · {reviewLabels[submitted.status]} · <code>{submitted.id}</code></p>}
       <div className="cc-actions">
-        <button className="primary-action compact-action" type="button" disabled={disabled} onClick={() => void compare(true)}>Download reconciliation report</button>
-        <button className="secondary-action compact-action" type="button" disabled={disabled} onClick={() => void compare()}>Refresh comparison</button>
+        {!submitted && report.summary.needs_review === 0 && <button className="primary-action compact-action" type="button" disabled={disabled || checking} onClick={() => void sendForReview()}>
+          {pending ? "Retry same submission" : "Send for independent review"}
+        </button>}
+        <button className="secondary-action compact-action" type="button" disabled={disabled || checking} onClick={() => void compare(true)}>Download reconciliation report</button>
+        <button className="secondary-action compact-action" type="button" disabled={disabled || checking} onClick={() => void compare()}>Refresh comparison</button>
       </div>
+      {!submitted && report.summary.needs_review === 0 && <p>Sending saves the matched record details and manifest fingerprint for the reviewer.</p>}
     </>}
   </section>;
 }

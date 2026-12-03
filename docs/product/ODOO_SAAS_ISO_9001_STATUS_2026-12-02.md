@@ -91,7 +91,11 @@ La API `POST /documents/import-reviews` permite al autor presentar un lote cuand
 
 El revisor de la unidad necesita `projects.read` y `documents.review`. Puede consultar los expedientes presentados y, como persona distinta del autor, aceptar o devolver mediante `POST /documents/import-reviews/{review_id}/decision?unit_id=…`, con un motivo. Una aceptación verifica de nuevo los documentos y archivos registrados. Una devolución permite presentar una nueva conciliación y conserva la decisión previa. La bitácora conserva el actor y el cambio de estado junto con la huella del motivo. La aceptación del expediente conserva los estados propios de las revisiones documentales y del proyecto.
 
-Esta entrega cubre la API y la migración `0076`. Queda conectar la presentación y la bandeja del revisor en la guía, además de importar adjuntos en bloque, evidencias y revisiones históricas.
+La guía muestra **Send for independent review** cuando el cotejo del lote coincide. El autor puede consultar sus expedientes por ID de lote. El revisor autorizado accede a la bandeja en el mismo paso, abre el expediente con los registros cotejados y registra la decisión. Si se pierde la respuesta, la interfaz conserva el identificador del envío o verifica la decisión registrada antes de indicar éxito. [Evidencia de recuperación](../recovery/MIGRATION_REVIEW_DURABILITY_2026-12-03.md)
+
+[Bandeja en escritorio claro](reviews/2026-12-03/migration-review/migration-review-light.png) · [Bandeja en móvil oscuro](reviews/2026-12-03/migration-review/migration-review-dark.png)
+
+Queda validar el flujo con inicio de sesión real, además de importar adjuntos en bloque, evidencias y revisiones históricas.
 
 ## Trabajo para superar la referencia funcional
 

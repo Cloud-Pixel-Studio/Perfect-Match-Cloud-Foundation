@@ -2,7 +2,7 @@ export type GuideResource = "processes" | "documents" | "implementations" | "ris
 export type GuideUnit = { id: string; code: string; name: string };
 export type GuideRecord = { id: string; code: string; name: string; state: string; qualified: boolean };
 export type ResourceObservation = { kind: "loaded"; records: GuideRecord[]; limited: boolean } | { kind: "restricted" | "unavailable" };
-export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; canImportDocuments: boolean; resources: Record<GuideResource, ResourceObservation> };
+export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; canImportDocuments: boolean; canReviewDocumentImports: boolean; canReadImportFiles: boolean; resources: Record<GuideResource, ResourceObservation> };
 export class GuideAccessError extends Error {
   constructor(public status: number) { super("The guide context could not be verified."); this.name = "GuideAccessError"; }
 }
@@ -25,6 +25,7 @@ const documentCapabilities = ["documents.read", "documents.author", "documents.r
 const contextCapabilities = ["context.read", "context.manage", "context.review"];
 const migrationDestinationCapabilities = ["projects.read", "projects.manage", "processes.read", "documents.read"];
 const documentImportCapabilities = [...migrationDestinationCapabilities, "documents.author"];
+const documentImportReviewCapabilities = ["projects.read", "documents.review"];
 const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage",
   "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review",
   "product_releases.read", "product_releases.manage", "product_releases.authorize",
@@ -190,6 +191,12 @@ async function verifyImportAccess(context: Context, signal: AbortSignal, request
   if (!documentImportCapabilities.every(cap => capabilities.has(cap))) throw new GuideAccessError(403);
 }
 
+export async function verifyMigrationReviewScope(context: Context, role: "author" | "reviewer", signal: AbortSignal, request: typeof fetch) {
+  const capabilities = await checkUnitAccess(context, signal, request);
+  const required = role === "author" ? documentImportCapabilities : documentImportReviewCapabilities;
+  if (!required.every(capability => capabilities.has(capability))) throw new GuideAccessError(403);
+}
+
 export async function requestDocumentImport(context: Context, command: { batchId: string } | { draft: DocumentImportDraft; csrf: string }, signal: AbortSignal, request: typeof fetch = fetch): Promise<ImportReceipt> {
   const draft = "draft" in command ? command.draft : null;
   const batchId = "batchId" in command ? command.batchId : command.draft.batch_id;
@@ -295,5 +302,6 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   checkAbort(signal);
   return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"),
     canCheckMigrationDestination: migrationDestinationCapabilities.every(cap => caps.has(cap)),
-    canImportDocuments: documentImportCapabilities.every(cap => caps.has(cap)), resources: observations };
+    canImportDocuments: documentImportCapabilities.every(cap => caps.has(cap)),
+    canReviewDocumentImports: documentImportReviewCapabilities.every(cap => caps.has(cap)), canReadImportFiles: caps.has("documents.read"), resources: observations };
 }
