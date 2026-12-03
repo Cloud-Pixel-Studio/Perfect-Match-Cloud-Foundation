@@ -8,6 +8,11 @@ export class GuideAccessError extends Error {
 }
 export class DocumentImportResponseError extends GuideAccessError {}
 
+export function isDocumentImportAccessLost(error: unknown) {
+  return error instanceof GuideAccessError
+    && (error.status === 401 || error.status === 403 || error.status === 409 && !(error instanceof DocumentImportResponseError));
+}
+
 type Context = { tenantId: string; userId: string; unitId: string };
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

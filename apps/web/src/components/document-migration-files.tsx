@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  attachDocumentImportPdf, documentImportPdfLimit, DocumentImportResponseError, GuideAccessError,
-  loadDocumentImportFiles, type ImportFile, type ImportReceipt,
+  attachDocumentImportPdf, documentImportPdfLimit, DocumentImportResponseError,
+  isDocumentImportAccessLost, loadDocumentImportFiles, type ImportFile, type ImportReceipt,
 } from "../lib/guided-journey-data";
 import type { ProjectContext } from "../lib/qms-projects";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
@@ -20,11 +20,6 @@ type Props = {
 const fileLabels = {
   missing: "PDF missing", clean: "PDF accepted", rejected: "PDF rejected", quarantined: "PDF quarantined",
 };
-
-function lostAccess(error: unknown) {
-  return error instanceof GuideAccessError
-    && (error.status === 401 || error.status === 403 || error.status === 409 && !(error instanceof DocumentImportResponseError));
-}
 
 function uploadProblem(error: unknown) {
   const status = error instanceof DocumentImportResponseError ? error.status : 0;
@@ -74,7 +69,7 @@ export function DocumentMigrationFiles({ context, receipt, disabled, readCsrf, o
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
           await attachDocumentImportPdf(context, attachment.entry, attachment.file, readCsrf(), signal);
         } catch (cause) {
-          if (lostAccess(cause) || controller.signal.aborted) throw cause;
+          if (isDocumentImportAccessLost(cause) || controller.signal.aborted) throw cause;
           failure = cause;
         }
       }
@@ -95,7 +90,7 @@ export function DocumentMigrationFiles({ context, receipt, disabled, readCsrf, o
     } catch (cause) {
       if (controller.signal.aborted) return;
       setFiles(null);
-      if (lostAccess(cause)) onAccessLost();
+      if (isDocumentImportAccessLost(cause)) onAccessLost();
       else setError(attachment ? "The upload outcome is unknown. Refresh file status before trying again." : "File status could not be verified. Try again.");
     } finally {
       request.current = null;
