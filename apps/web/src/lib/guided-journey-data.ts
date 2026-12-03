@@ -221,6 +221,49 @@ export async function requestDocumentImport(context: Context, command: { batchId
   return { batch_id: batchId, entries };
 }
 
+const importFileStates = ["missing", "quarantined", "clean", "rejected"] as const;
+export const documentImportPdfLimit = 20 * 1024 * 1024;
+export type ImportFile = {
+  revision_id: string; code: string; title: string; file_state: typeof importFileStates[number];
+  can_attach: boolean; sha256: string | null; size: number | null;
+};
+
+export async function loadDocumentImportFiles(context: Context, receipt: ImportReceipt, signal: AbortSignal, request: typeof fetch = fetch): Promise<ImportFile[]> {
+  if (!uuid(receipt.batch_id)) throw invalid();
+  await verifyImportAccess(context, signal, request);
+  const data = await read(`/documents/import-batches/${receipt.batch_id}/files?unit_id=${context.unitId}`, signal, request);
+  if (!object(data) || data.batch_id !== receipt.batch_id || data.unit_id !== context.unitId
+    || !Array.isArray(data.files) || data.files.length !== receipt.entries.length) throw unavailable();
+  const files = data.files.map((value: unknown, index): ImportFile => {
+    const entry = receipt.entries[index];
+    if (!object(value) || value.ordinal !== entry.ordinal || value.revision_id !== entry.revision_id
+      || !label(value.code, 40) || !label(value.title, 200) || !member(value.file_state, importFileStates)
+      || typeof value.can_attach !== "boolean" || value.can_attach && value.file_state !== "missing") throw unavailable();
+    const { sha256, size } = value;
+    if (value.file_state === "missing" ? sha256 !== null || size !== null
+      : typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)
+        || typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw unavailable();
+    return { revision_id: entry.revision_id, code: value.code, title: value.title,
+      file_state: value.file_state as ImportFile["file_state"], can_attach: value.can_attach,
+      sha256: sha256 as ImportFile["sha256"], size: size as ImportFile["size"] };
+  });
+  await verifyImportAccess(context, signal, request);
+  return files;
+}
+
+export async function attachDocumentImportPdf(context: Context, entry: ImportReceipt["entries"][number], file: File, csrf: string, signal: AbortSignal, request: typeof fetch = fetch): Promise<void> {
+  if (!uuid(entry.document_id) || !uuid(entry.revision_id)) throw invalid();
+  if (!/^[A-Za-z0-9_-]{20,256}$/.test(csrf)) throw new GuideAccessError(403);
+  await verifyImportAccess(context, signal, request);
+  checkAbort(signal);
+  const response = await request(`/api/identity/documents/${entry.document_id}/revisions/${entry.revision_id}/file`, {
+    method: "PUT", credentials: "include", cache: "no-store", signal, body: file,
+    headers: { "Content-Type": "application/pdf", "X-CSRF-Token": csrf },
+  });
+  checkAbort(signal);
+  if (response.status !== 202) throw new DocumentImportResponseError(response.status);
+}
+
 /** Unit observations only. No record count completes a project, requirement or ISO assessment. */
 export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, request: typeof fetch = fetch): Promise<GuideSnapshot> {
   const caps = await checkUnitAccess(context, signal, request);

@@ -224,6 +224,56 @@ def test_document_import_conflict_in_hidden_unit_preserves_existing_records(
         )
 
 
+def test_import_attachment_status_preserves_receipt_and_private_file(
+    boundary: Boundary, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = boundary
+    grant(case, "member", "projects.manage", "documents.author")
+    grant(case, "admin", "projects.manage", "documents.author", "processes.read")
+    storage = MemoryStorage()
+    monkeypatch.setattr(documents, "get_object_storage", lambda: storage)
+    monkeypatch.setattr(documents, "scan", lambda _payload: ScanVerdict.CLEAN)
+    request = import_payload(case, "PDF-ATTACH")
+    base = "/documents/import-batches"
+    receipt = case.call("POST", base, request, role="member", expected=201)
+    entry = receipt["entries"][0]
+    status_path = f"{base}/{request['batch_id']}/files?unit_id={SITE}"
+    result = case.clients["member"].get(status_path)
+    assert result.headers["Cache-Control"] == "private, no-store"
+    missing = result.json()["files"][0]
+    assert missing == {
+        "ordinal": 1,
+        "revision_id": entry["revision_id"],
+        "code": "PDF-ATTACH",
+        "title": "Synthetic PDF-ATTACH",
+        "file_state": "missing",
+        "can_attach": True,
+        "sha256": None,
+        "size": None,
+    }
+    assert case.clients["admin"].get(status_path).status_code == 404
+    case.call(
+        "GET", f"{base}/{request['batch_id']}/files?unit_id={B_SITE}", role="member", expected=403
+    )
+    file_path = f"/documents/{entry['document_id']}/revisions/{entry['revision_id']}/file"
+    headers = {"Content-Type": "application/pdf"}
+    client = case.clients["member"]
+    assert client.put(file_path, content=PDF, headers=headers).status_code == 202
+    assert client.put(file_path, content=PDF, headers=headers).status_code == 409
+    after = client.get(status_path).json()["files"][0]
+    assert after == {
+        **missing,
+        "file_state": "clean",
+        "can_attach": False,
+        "sha256": hashlib.sha256(PDF).hexdigest(),
+        "size": len(PDF),
+    }
+    assert case.call("POST", base, request, role="member") == receipt
+    assert list(storage.objects.values()) == [PDF]
+    revision = case.call("GET", f"/documents/{entry['document_id']}/revisions", role="member")[0]
+    assert revision["status"] == "draft" and revision["approved_by_user_id"] is None
+
+
 def test_parallel_retries_write_one_import_batch(boundary: Boundary) -> None:
     case = boundary
     grant(case, "member", "projects.manage", "documents.author")

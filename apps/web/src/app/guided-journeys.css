@@ -84,6 +84,8 @@
 .guide-import summary { cursor: pointer; }
 .guide-import-lookup { margin-top: var(--pm-space-4); }
 .guide-import-lookup form { margin-top: var(--pm-space-3); }
+.guide-import-files { min-width: 0; border-top: 1px solid var(--pm-border); padding-top: var(--pm-space-4); }
+.guide-import .guide-import-file-detail { margin: 0; }
 .guide-observation { margin-top: var(--pm-space-6); padding-top: var(--pm-space-5); border-top: 1px solid var(--pm-border); }
 .guide-observation-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pm-space-2); }
 .guide-observation-heading h5 { margin: 0; }

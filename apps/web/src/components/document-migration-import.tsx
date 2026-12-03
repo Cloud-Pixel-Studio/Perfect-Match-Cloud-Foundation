@@ -5,6 +5,7 @@ import type { InventoryRow } from "../lib/document-migration-inventory";
 import { DocumentImportResponseError, GuideAccessError, importedDocumentTypes, requestDocumentImport,
   type DocumentImportDraft, type GuideRecord, type ImportedDocumentType, type ImportReceipt } from "../lib/guided-journey-data";
 import type { ProjectContext } from "../lib/qms-projects";
+import { DocumentMigrationFiles } from "./document-migration-files";
 
 type Props = {
   context: ProjectContext;
@@ -32,6 +33,7 @@ export function DocumentMigrationImport({ context, destinationLabel, rows, proce
   const [lookupId, setLookupId] = useState("");
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fileBusy, setFileBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const request = useRef<AbortController | null>(null);
   const stage = useRef<HTMLHeadingElement>(null);
@@ -55,7 +57,7 @@ export function DocumentMigrationImport({ context, destinationLabel, rows, proce
   }
 
   async function send(command: { draft: DocumentImportDraft } | { batchId: string }) {
-    if (request.current) return;
+    if (request.current || fileBusy) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -107,6 +109,8 @@ export function DocumentMigrationImport({ context, destinationLabel, rows, proce
         <ul>{receipt.entries.map(entry => <li key={entry.document_id}><strong>{entry.source_id} · {entry.source_revision}</strong>
           <small>{entry.source_system} · {entry.source_process}</small><small>Document ID {entry.document_id}</small></li>)}</ul>
       </details>
+      <DocumentMigrationFiles key={receipt.batch_id} context={context} receipt={receipt} disabled={busy} readCsrf={csrf}
+        onBusy={active => { setFileBusy(active); onBusy(active); }} onAccessLost={onAccessLost} />
     </div> : draft ? <div className="cc-form">
       <h6 ref={stage} tabIndex={-1}>Confirm the batch</h6>
       <p><strong>{rows.length} {rows.length === 1 ? "document draft" : "document drafts"}</strong> · {destinationLabel} · {importedDocumentTypes[draft.rows[0].document_type]}</p>
@@ -145,7 +149,7 @@ export function DocumentMigrationImport({ context, destinationLabel, rows, proce
       <summary>Find an import receipt</summary>
       <form className="cc-form" onSubmit={event => { event.preventDefault(); void send({ batchId: lookupId.trim().toLowerCase() }); }}>
         <label>Batch ID<input required maxLength={36} value={lookupId} onChange={event => setLookupId(event.target.value)} /></label>
-        <button type="submit" className="secondary-action compact-action" disabled={busy}>Find receipt</button>
+        <button type="submit" className="secondary-action compact-action" disabled={busy || fileBusy}>Find receipt</button>
       </form>
     </details>}
   </section>;
