@@ -111,6 +111,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const nextIndex = nextState ? (plannedSteps?.findIndex(item => item.status === nextState) ?? -1) : -1;
   const nextStep = journey.steps[nextIndex];
   const showRegisters = Boolean(unit && !accessError);
+  const canCheckMigrationDestination = snapshot?.unitId === unitId && snapshot.canCheckMigrationDestination;
 
   useLayoutEffect(() => {
     if (stepFocusPending.current) {
@@ -326,7 +327,8 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
           <dl className="guide-outputs"><div><dt>Expected output</dt><dd>{step.expected}</dd></div><div><dt>Review before moving on</dt><dd>{step.doneWhen}</dd></div></dl>
           {(step.limitation || step.unitRegister) && <p className="guide-limitation"><Info aria-hidden="true" size={17} />{step.limitation ?? step.productGap}</p>}
           {journey.id === "migrate" && step.id === "source-inventory" && unit && projectCanManage && !accessError &&
-            <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}`} />}
+            <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}:${canCheckMigrationDestination}`} context={projectContext}
+              canCheckDestination={canCheckMigrationDestination} />}
 
           {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing && !managementEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && observation.kind !== "feature_pending"}>

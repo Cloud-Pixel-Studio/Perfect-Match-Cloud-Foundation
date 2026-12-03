@@ -1,20 +1,50 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
-import { inventoryByteLimit, inventoryTemplate, reviewDocumentInventory, type InventoryResult } from "../lib/document-migration-inventory";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { compareMigrationDestination, inventoryByteLimit, inventoryTemplate, reviewDocumentInventory, type InventoryResult } from "../lib/document-migration-inventory";
+import { GuideAccessError, loadMigrationDestination } from "../lib/guided-journey-data";
+import type { ProjectContext } from "../lib/qms-projects";
+import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
 const previewLimit = 8;
 
-export function DocumentMigrationPreflight() {
+const processLabels = {
+  active: "Active process code matches", archived: "Matching process is archived", ambiguous: "More than one process matches",
+  missing: "Process code not found in this unit", unchecked: "Process code not verified in this unit",
+};
+const documentLabels = {
+  existing: "Document code already exists in this unit", no_unit_match: "No matching document code in this unit",
+  unchecked: "Document code not verified in this unit",
+};
+type DestinationResult = { kind: "loading" } | { kind: "error"; message: string }
+  | { kind: "checked"; rows: ReturnType<typeof compareMigrationDestination>; limited: boolean };
+
+export function DocumentMigrationPreflight({ context, canCheckDestination }: { context: ProjectContext; canCheckDestination: boolean }) {
   const [result, setResult] = useState<InventoryResult | null>(null);
   const [reading, setReading] = useState(false);
   const currentRead = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [destination, setDestination] = useState<DestinationResult | null>(null);
+  const destinationRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => destinationRequest.current?.abort(), []);
+
+  function resetReview() {
+    currentRead.current += 1;
+    destinationRequest.current?.abort();
+    setDestination(null);
+    setResult(null);
+    setReading(false);
+  }
+
+  function clearPreview() {
+    if (fileInput.current) fileInput.current.value = "";
+    resetReview();
+  }
 
   async function chooseFile(event: ChangeEvent<HTMLInputElement>) {
-    const selection = ++currentRead.current;
     const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    setResult(null);
+    resetReview();
+    const selection = currentRead.current;
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".csv") || file.size > inventoryByteLimit) {
       setReading(false);
@@ -37,32 +67,63 @@ export function DocumentMigrationPreflight() {
     }
   }
 
+  async function checkDestination() {
+    if (!canCheckDestination || !result || "error" in result || !result.valid.length) return;
+    destinationRequest.current?.abort();
+    const controller = new AbortController();
+    destinationRequest.current = controller;
+    setDestination({ kind: "loading" });
+    try {
+      const index = await loadMigrationDestination(context, controller.signal);
+      if (controller.signal.aborted) return;
+      const rows = compareMigrationDestination(result.valid, index);
+      setDestination({ kind: "checked", rows, limited: index.documents.limited || index.processes.limited });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof GuideAccessError && (error.status === 401 || error.status === 409)) {
+        clearPreview();
+        setDestination({ kind: "error", message: "The session or unit changed. Verify your access before reopening the inventory." });
+      } else if (error instanceof GuideAccessError && error.status === 403) {
+        setDestination({ kind: "error", message: "Destination checks require project management, process read and document read access in this unit." });
+      } else setDestination({ kind: "error", message: "The destination could not be checked. Try again to reload its records." });
+    }
+  }
+
+  const checked = destination?.kind === "checked" ? destination : null;
+  const issuesAtDestination = checked?.rows.filter(row => row.needsReview).length ?? 0;
+  const previewRows = checked ? [...checked.rows].sort((a, b) => Number(b.needsReview) - Number(a.needsReview))
+    .map(row => ({ ...row, finding: `${processLabels[row.process]} · ${documentLabels[row.document]}` }))
+    : result && "valid" in result ? result.valid.map(row => ({ ...row, finding: null })) : [];
+
   return <section className="guide-inventory cc-card cc-form" aria-labelledby="document-inventory-heading">
     <h5 id="document-inventory-heading">Check a document inventory</h5>
     <p id="document-inventory-help">Use a UTF-8 CSV with up to 500 rows and a 256 KB limit. The preview stays in this browser until you clear it or leave the step.</p>
     <div className="cc-actions">
       <a className="secondary-action compact-action" download="document-migration-template.csv"
         href={`data:text/csv;charset=utf-8,${encodeURIComponent(inventoryTemplate)}`}>Download CSV template</a>
-      {(result || reading) && <button className="secondary-action compact-action" type="button" onClick={() => {
-        currentRead.current += 1;
-        setReading(false);
-        setResult(null);
-      }}>Clear preview</button>}
+      {(result || reading) && <button className="secondary-action compact-action" type="button" onClick={clearPreview}>Clear preview</button>}
     </div>
     <label htmlFor="document-inventory-file">Document inventory CSV</label>
-    <input id="document-inventory-file" type="file" accept=".csv,text/csv" aria-describedby="document-inventory-help" onChange={chooseFile} />
+    <input ref={fileInput} id="document-inventory-file" type="file" accept=".csv,text/csv" aria-describedby="document-inventory-help" onChange={chooseFile} />
     {reading && <p role="status">Checking inventory…</p>}
     {result && ("error" in result ? <p className="denied-state" role="alert">{result.error}</p> : <>
       <p role="status">{result.total} rows checked · {result.valid.length} valid · {result.issues.length} need attention</p>
       {result.issues.length > 0 && <ul aria-label="Inventory issues">{result.issues.slice(0, previewLimit).map(issue => (
         <li key={issue.number}><strong>Record {issue.number}</strong> · {issue.messages.join(" ")}</li>
       ))}</ul>}
-      {result.valid.length > 0 && <ul aria-label="Valid inventory rows">{result.valid.slice(0, previewLimit).map(row => (
+      {canCheckDestination && result.valid.length > 0 && <div className="cc-actions"><button type="button" className="primary-action compact-action"
+        disabled={destination?.kind === "loading"} onClick={() => void checkDestination()}>{checked ? "Refresh destination check" : "Check destination unit"}</button></div>}
+      {destination?.kind === "loading" && <RecordWorkspaceSkeleton label="Checking destination records" />}
+      {checked && <p role="status">{checked.rows.length} rows compared · {issuesAtDestination} need destination review{checked.limited ? " · Partial destination scan" : ""}</p>}
+      {previewRows.length > 0 && <ul aria-label="Valid inventory rows">{previewRows.slice(0, previewLimit).map(row => (
         <li key={row.number}><strong>{row.document_code} · {row.source_revision}</strong> · {row.title}
-          <small>Source {row.source_id} · Process {row.source_process}</small></li>
+          <small>Source {row.source_id} · Process {row.source_process}</small>
+          {row.finding && <small>{row.finding}</small>}</li>
       ))}</ul>}
       {(result.issues.length > previewLimit || result.valid.length > previewLimit) && <p>Showing the first {previewLimit} entries in each list.</p>}
-      <p>File structure and duplicates checked. Matching records to this company and importing files or approval history require separate steps.</p>
+      <p>{canCheckDestination ? "Document codes are unique across the company. This check covers the selected unit and cannot clear a code for import."
+        : "Destination checks require verified process and document read access in this unit."}</p>
     </>)}
+    {destination?.kind === "error" && <p className="denied-state" role="alert">{destination.message}</p>}
   </section>;
 }
