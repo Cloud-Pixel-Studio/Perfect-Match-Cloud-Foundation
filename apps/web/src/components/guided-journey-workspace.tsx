@@ -72,7 +72,8 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const [contextEditing, setContextEditing] = useState(false);
   const [objectiveEditing, setObjectiveEditing] = useState(false);
   const [managementEditing, setManagementEditing] = useState(false);
-  const editingProject = projectEditing || stepEditing || contextEditing || objectiveEditing || managementEditing;
+  const [importBusy, setImportBusy] = useState(false);
+  const editingProject = projectEditing || stepEditing || contextEditing || objectiveEditing || managementEditing || importBusy;
   useEffect(()=>{onDraftChange?.(editingProject);return()=>onDraftChange?.(false);},[editingProject,onDraftChange]);
   const [projectCanManage, setProjectCanManage] = useState(false);
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
@@ -112,6 +113,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const nextStep = journey.steps[nextIndex];
   const showRegisters = Boolean(unit && !accessError);
   const canCheckMigrationDestination = snapshot?.unitId === unitId && snapshot.canCheckMigrationDestination;
+  const canImportDocuments = snapshot?.unitId === unitId && snapshot.canImportDocuments;
 
   useLayoutEffect(() => {
     if (stepFocusPending.current) {
@@ -327,8 +329,9 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
           <dl className="guide-outputs"><div><dt>Expected output</dt><dd>{step.expected}</dd></div><div><dt>Review before moving on</dt><dd>{step.doneWhen}</dd></div></dl>
           {(step.limitation || step.unitRegister) && <p className="guide-limitation"><Info aria-hidden="true" size={17} />{step.limitation ?? step.productGap}</p>}
           {journey.id === "migrate" && step.id === "source-inventory" && unit && projectCanManage && !accessError &&
-            <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}:${canCheckMigrationDestination}`} context={projectContext}
-              canCheckDestination={canCheckMigrationDestination} />}
+            <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}:${canCheckMigrationDestination}:${canImportDocuments}`} context={projectContext}
+              canCheckDestination={canCheckMigrationDestination} canImportDocuments={canImportDocuments}
+              destinationLabel={`${unit.code} · ${unit.name}`} onImportBusy={setImportBusy} />}
 
           {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing && !managementEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && observation.kind !== "feature_pending"}>

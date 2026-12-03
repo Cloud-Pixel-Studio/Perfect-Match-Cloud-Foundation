@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { compareMigrationDestination, inventoryByteLimit, inventoryTemplate, reviewDocumentInventory, type InventoryResult } from "../lib/document-migration-inventory";
-import { GuideAccessError, loadMigrationDestination } from "../lib/guided-journey-data";
+import { documentImportLimit, GuideAccessError, loadMigrationDestination, type GuideRecord } from "../lib/guided-journey-data";
 import type { ProjectContext } from "../lib/qms-projects";
+import { DocumentMigrationImport } from "./document-migration-import";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 
 const previewLimit = 8;
@@ -17,19 +18,31 @@ const documentLabels = {
   unchecked: "Document code not verified in this unit",
 };
 type DestinationResult = { kind: "loading" } | { kind: "error"; message: string }
-  | { kind: "checked"; rows: ReturnType<typeof compareMigrationDestination>; limited: boolean };
+  | { kind: "checked"; rows: ReturnType<typeof compareMigrationDestination>; limited: boolean; processes: GuideRecord[] };
 
-export function DocumentMigrationPreflight({ context, canCheckDestination }: { context: ProjectContext; canCheckDestination: boolean }) {
+export function DocumentMigrationPreflight({ context, canCheckDestination, canImportDocuments, destinationLabel, onImportBusy }: {
+  context: ProjectContext; canCheckDestination: boolean; canImportDocuments: boolean; destinationLabel: string; onImportBusy: (busy: boolean) => void;
+}) {
   const [result, setResult] = useState<InventoryResult | null>(null);
   const [reading, setReading] = useState(false);
+  const [selectionVersion, setSelectionVersion] = useState(0);
   const currentRead = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const [destination, setDestination] = useState<DestinationResult | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importAccessLost, setImportAccessLost] = useState(false);
   const destinationRequest = useRef<AbortController | null>(null);
   useEffect(() => () => destinationRequest.current?.abort(), []);
+  useEffect(() => () => onImportBusy(false), [onImportBusy]);
+
+  function updateImportBusy(busy: boolean) {
+    setImportBusy(busy);
+    onImportBusy(busy);
+  }
 
   function resetReview() {
     currentRead.current += 1;
+    setSelectionVersion(version => version + 1);
     destinationRequest.current?.abort();
     setDestination(null);
     setResult(null);
@@ -77,7 +90,8 @@ export function DocumentMigrationPreflight({ context, canCheckDestination }: { c
       const index = await loadMigrationDestination(context, controller.signal);
       if (controller.signal.aborted) return;
       const rows = compareMigrationDestination(result.valid, index);
-      setDestination({ kind: "checked", rows, limited: index.documents.limited || index.processes.limited });
+      setDestination({ kind: "checked", rows, limited: index.documents.limited || index.processes.limited,
+        processes: index.processes.records.filter(process => process.state === "active") });
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof GuideAccessError && (error.status === 401 || error.status === 409)) {
@@ -90,6 +104,11 @@ export function DocumentMigrationPreflight({ context, canCheckDestination }: { c
   }
 
   const checked = destination?.kind === "checked" ? destination : null;
+  const valid = result && "valid" in result ? result.valid : [];
+  const duplicateCodes = new Set(valid.map(row => row.document_code.toLowerCase())).size !== valid.length;
+  const hasConflicts = checked?.rows.some(row => row.document === "existing");
+  const importBlock = result && "valid" in result && !result.issues.length && !duplicateCodes && checked
+    && !hasConflicts && valid.length <= documentImportLimit && checked.processes.length > 0;
   const issuesAtDestination = checked?.rows.filter(row => row.needsReview).length ?? 0;
   const previewRows = checked ? [...checked.rows].sort((a, b) => Number(b.needsReview) - Number(a.needsReview))
     .map(row => ({ ...row, finding: `${processLabels[row.process]} · ${documentLabels[row.document]}` }))
@@ -97,14 +116,15 @@ export function DocumentMigrationPreflight({ context, canCheckDestination }: { c
 
   return <section className="guide-inventory cc-card cc-form" aria-labelledby="document-inventory-heading">
     <h5 id="document-inventory-heading">Check a document inventory</h5>
+    {importAccessLost ? <p className="denied-state" role="alert">The session or import access could not be verified. Refresh the guide and verify your access before recovering a batch.</p> : <>
     <p id="document-inventory-help">Use a UTF-8 CSV with up to 500 rows and a 256 KB limit. The preview stays in this browser until you clear it or leave the step.</p>
     <div className="cc-actions">
       <a className="secondary-action compact-action" download="document-migration-template.csv"
         href={`data:text/csv;charset=utf-8,${encodeURIComponent(inventoryTemplate)}`}>Download CSV template</a>
-      {(result || reading) && <button className="secondary-action compact-action" type="button" onClick={clearPreview}>Clear preview</button>}
+      {(result || reading) && <button className="secondary-action compact-action" type="button" disabled={importBusy} onClick={clearPreview}>Clear preview</button>}
     </div>
     <label htmlFor="document-inventory-file">Document inventory CSV</label>
-    <input ref={fileInput} id="document-inventory-file" type="file" accept=".csv,text/csv" aria-describedby="document-inventory-help" onChange={chooseFile} />
+    <input ref={fileInput} id="document-inventory-file" type="file" accept=".csv,text/csv" aria-describedby="document-inventory-help" disabled={importBusy} onChange={chooseFile} />
     {reading && <p role="status">Checking inventory…</p>}
     {result && ("error" in result ? <p className="denied-state" role="alert">{result.error}</p> : <>
       <p role="status">{result.total} rows checked · {result.valid.length} valid · {result.issues.length} need attention</p>
@@ -112,7 +132,7 @@ export function DocumentMigrationPreflight({ context, canCheckDestination }: { c
         <li key={issue.number}><strong>Record {issue.number}</strong> · {issue.messages.join(" ")}</li>
       ))}</ul>}
       {canCheckDestination && result.valid.length > 0 && <div className="cc-actions"><button type="button" className="primary-action compact-action"
-        disabled={destination?.kind === "loading"} onClick={() => void checkDestination()}>{checked ? "Refresh destination check" : "Check destination unit"}</button></div>}
+        disabled={destination?.kind === "loading" || importBusy} onClick={() => void checkDestination()}>{checked ? "Refresh destination check" : "Check destination unit"}</button></div>}
       {destination?.kind === "loading" && <RecordWorkspaceSkeleton label="Checking destination records" />}
       {checked && <p role="status">{checked.rows.length} rows compared · {issuesAtDestination} need destination review{checked.limited ? " · Partial destination scan" : ""}</p>}
       {previewRows.length > 0 && <ul aria-label="Valid inventory rows">{previewRows.slice(0, previewLimit).map(row => (
@@ -125,5 +145,11 @@ export function DocumentMigrationPreflight({ context, canCheckDestination }: { c
         : "Destination checks require verified process and document read access in this unit."}</p>
     </>)}
     {destination?.kind === "error" && <p className="denied-state" role="alert">{destination.message}</p>}
+    {canImportDocuments && checked && !importBlock && <p>To import, use a clean CSV with up to {documentImportLimit} rows,
+      unique document codes, no known destination conflicts and at least one active destination process.</p>}
+    {canImportDocuments && <DocumentMigrationImport key={`${selectionVersion}:${checked !== null}`} context={context}
+      destinationLabel={destinationLabel} rows={importBlock ? valid : []} processes={checked?.processes ?? []}
+      onBusy={updateImportBusy} onAccessLost={() => { clearPreview(); setImportAccessLost(true); }} />}
+    </>}
   </section>;
 }

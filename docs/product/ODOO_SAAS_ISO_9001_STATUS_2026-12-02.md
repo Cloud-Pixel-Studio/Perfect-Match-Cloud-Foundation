@@ -59,7 +59,15 @@ El código documental es único en toda la compañía. Un código ausente en la 
 
 La API `POST /documents/import-batches` admite entre 1 y 50 filas para una unidad. Cada fila contiene el proceso activo de destino, código, título y tipo documental, además del identificador, revisión y proceso de origen. La operación exige permisos de gestión de proyectos, autoría documental y lectura de procesos en la unidad. Repetir el mismo identificador de lote con los mismos datos devuelve el recibo original. El autor puede consultar ese recibo en `GET /documents/import-batches/{batch_id}?unit_id=…` con los permisos vigentes.
 
-El lote crea documentos, primeras revisiones en borrador, procedencia y eventos de auditoría en una transacción. Un conflicto cancela el lote completo. El mensaje que devuelve un código ocupado tampoco identifica el documento ni la unidad que lo contiene. El alta deja los archivos pendientes de carga y las revisiones pendientes del flujo de aprobación. Para completar el recorrido del cliente faltan el mapeo y la confirmación desde la interfaz, los adjuntos históricos, la importación de evidencias y la reconciliación con el origen.
+El lote crea documentos, primeras revisiones en borrador, procedencia y eventos de auditoría en una transacción. Un conflicto cancela el lote completo. El mensaje que devuelve un código ocupado tampoco identifica el documento ni la unidad que lo contiene. El alta deja los archivos pendientes de carga y las revisiones pendientes del flujo de aprobación.
+
+## Confirmación y recibo desde la guía · 3 diciembre 2026
+
+El recorrido de migración ofrece el alta a quienes pueden gestionar proyectos, consultar los procesos y documentos de la unidad y crear documentos. Tras comprobar un CSV válido, el responsable asigna un proceso activo del destino a cada proceso de origen y selecciona un tipo documental para el lote de hasta 50 filas. Los documentos de varios tipos se pueden dividir en lotes. La pantalla muestra la unidad, los mapeos y el identificador antes de confirmar. El CSV completo permanece en el navegador. La confirmación envía los datos necesarios para crear los borradores.
+
+El usuario puede repetir el envío con el mismo identificador tras una interrupción y recuperar el recibo por ID desde el paso de inventario. El recibo relaciona cada identificador y revisión de origen con el borrador creado. Las comprobaciones de sesión y permisos abarcan el envío y la consulta del recibo. La creación pertenece al registro documental de la unidad, y el avance del proyecto conserva su revisión independiente. Este paso aún requiere adjuntos históricos, importación de evidencias y reconciliación completa.
+
+Capturas con datos sintéticos y API simulada. [Confirmación en escritorio](reviews/2026-12-03/document-import-ui/import-confirmation-light.png) · [Recibo en móvil oscuro de 320 px](reviews/2026-12-03/document-import-ui/import-receipt-dark.png)
 
 ## Trabajo para superar la referencia funcional
 
