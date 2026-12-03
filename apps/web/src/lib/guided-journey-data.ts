@@ -2,7 +2,7 @@ export type GuideResource = "processes" | "documents" | "implementations" | "ris
 export type GuideUnit = { id: string; code: string; name: string };
 export type GuideRecord = { id: string; code: string; name: string; state: string; qualified: boolean };
 export type ResourceObservation = { kind: "loaded"; records: GuideRecord[]; limited: boolean } | { kind: "restricted" | "unavailable" };
-export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; resources: Record<GuideResource, ResourceObservation> };
+export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; resources: Record<GuideResource, ResourceObservation> };
 export class GuideAccessError extends Error {
   constructor(public status: number) { super("The guide context could not be verified."); this.name = "GuideAccessError"; }
 }
@@ -17,6 +17,7 @@ const invalid = () => new GuideAccessError(409);
 const unavailable = () => new Error("Guide data could not be verified.");
 const documentCapabilities = ["documents.read", "documents.author", "documents.review", "documents.approve", "documents.release", "documents.obsolete"];
 const contextCapabilities = ["context.read", "context.manage", "context.review"];
+const migrationDestinationCapabilities = ["projects.read", "projects.manage", "processes.read", "documents.read"];
 const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage",
   "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review",
   "product_releases.read", "product_releases.manage", "product_releases.authorize",
@@ -114,8 +115,7 @@ function record(value: unknown, kind: GuideResource, context: Context): GuideRec
   return { id: value.id, code: value.code, name, state: kind === "implementations" && value.status === "archived" ? `${state} (archived)` : state, qualified };
 }
 
-/** Unit observations only. No record count completes a project, requirement or ISO assessment. */
-export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, request: typeof fetch = fetch): Promise<GuideSnapshot> {
+async function checkUnitAccess(context: Context, signal: AbortSignal | undefined, request: typeof fetch): Promise<Set<string>> {
   checkAbort(signal);
   if (![context.tenantId, context.userId, context.unitId].every(uuid)) throw invalid();
   await checkIdentity(context.tenantId, context.userId, signal, request);
@@ -125,7 +125,44 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   if (!object(access) || access.unit_id !== context.unitId || !Array.isArray(access.capabilities)
     || !access.capabilities.every(cap => typeof cap === "string" && knownCapabilities.has(cap))
     || new Set(access.capabilities).size !== access.capabilities.length) throw invalid();
-  const caps = new Set<string>(access.capabilities);
+  return new Set<string>(access.capabilities);
+}
+
+type DestinationPage = { records: GuideRecord[]; limited: boolean };
+export type MigrationDestination = { processes: DestinationPage; documents: DestinationPage };
+
+async function readDestinationIndex(kind: "processes" | "documents", context: Context, signal: AbortSignal | undefined, request: typeof fetch): Promise<DestinationPage> {
+  const limit = 100;
+  const records: GuideRecord[] = [];
+  const ids = new Set<string>();
+  for (let offset = 0; offset < 1_000; offset += limit) {
+    const payload = await read(`/${kind}?unit_id=${context.unitId}&limit=${limit}&offset=${offset}`, signal, request);
+    if (!Array.isArray(payload) || payload.length > limit + (kind === "documents" ? 1 : 0)) throw unavailable();
+    const page = payload.map(row => record(row, kind, context));
+    if (!uniqueIds(page) || page.some(row => ids.has(row.id.toLowerCase()))) throw unavailable();
+    for (const row of page.slice(0, limit)) {
+      ids.add(row.id.toLowerCase());
+      records.push(row);
+    }
+    if (kind === "documents" ? page.length <= limit : page.length < limit) return { records, limited: false };
+  }
+  return { records, limited: true };
+}
+
+/** Reads existing authorized indexes. No source-file fields are sent to either API. */
+export async function loadMigrationDestination(context: Context, signal?: AbortSignal, request: typeof fetch = fetch): Promise<MigrationDestination> {
+  const access = await checkUnitAccess(context, signal, request);
+  if (!migrationDestinationCapabilities.every(cap => access.has(cap))) throw new GuideAccessError(403);
+  const processes = await readDestinationIndex("processes", context, signal, request);
+  const documents = await readDestinationIndex("documents", context, signal, request);
+  const current = await checkUnitAccess(context, signal, request);
+  if (!migrationDestinationCapabilities.every(cap => current.has(cap))) throw new GuideAccessError(403);
+  return { processes, documents };
+}
+
+/** Unit observations only. No record count completes a project, requirement or ISO assessment. */
+export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, request: typeof fetch = fetch): Promise<GuideSnapshot> {
+  const caps = await checkUnitAccess(context, signal, request);
   const observations = {} as Record<GuideResource, ResourceObservation>;
   // Sequential reads stop immediately when access is revoked; no partial snapshot escapes.
   for (const resource of resources) {
@@ -147,5 +184,6 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   }
   await checkIdentity(context.tenantId, context.userId, signal, request);
   checkAbort(signal);
-  return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"), resources: observations };
+  return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"),
+    canCheckMigrationDestination: migrationDestinationCapabilities.every(cap => caps.has(cap)), resources: observations };
 }

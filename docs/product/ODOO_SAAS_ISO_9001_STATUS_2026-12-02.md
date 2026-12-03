@@ -47,4 +47,25 @@ Odoo tiene un alcance adicional comprobado para migración: sus asistentes proce
 
 En la guía de migración, los responsables de proyectos de la unidad pueden descargar una plantilla con identificador de origen, código, título, revisión y proceso de origen. La comprobación admite hasta 500 filas UTF-8 y 256 KB. Detecta estructura incorrecta, datos faltantes y duplicados dentro del CSV. Presenta errores por número de registro y una muestra de las filas válidas. El archivo y la vista previa quedan en el navegador y se descartan al salir del paso. El proyecto conserva su progreso.
 
-Para importar documentos faltan el cotejo de códigos y procesos con el destino autorizado, un lote idempotente de borradores con procedencia, validación de archivos y aceptación de la reconciliación. Mientras se implementan esas piezas, el inventario preparado sirve para dimensionar el lote. La demo AWS conserva la revisión indicada al principio de este documento.
+## Cotejo con la unidad de destino · 3 diciembre 2026
+
+La rama `codex/document-migration-destination` añade el cotejo de filas válidas con códigos de documentos y procesos de la unidad seleccionada. Exige permisos de proyectos, procesos y documentos en esa unidad. Detecta documentos existentes y procesos activos, archivados o ausentes. Si se alcanza el límite de lectura, los códigos ausentes quedan sin verificar. Solo solicita registros autorizados por unidad y revisa la identidad y los permisos antes de mostrar el resultado. El contenido del CSV permanece en el navegador.
+
+El código documental es único en toda la compañía. Un código ausente en la unidad todavía requiere validación al crear el borrador. Siguen pendientes el mapeo confirmado, la creación idempotente del lote con procedencia, los archivos privados y la reconciliación. La demo AWS conserva la revisión indicada al principio del documento.
+
+[Captura en escritorio claro](reviews/2026-12-03/document-migration/destination-light.png) · [Captura en móvil oscuro de 320 px](reviews/2026-12-03/document-migration/destination-dark.png)
+
+## Trabajo para superar la referencia funcional
+
+Los 20 addons son el inventario de referencia. Para planificar la entrega, las brechas principales se agrupan en seis frentes con una prueba de salida concreta:
+
+| Frente | Demostración que lo cierra |
+| --- | --- |
+| ISO 9001 e implantación | Implantar un proyecto con requisitos y aplicabilidad revisados, y completar una transición 2015 → 2026 conservando la línea base y el historial |
+| Migración | Importar documentos y evidencias desde una exportación de Odoo, repetir un lote sin duplicados y reconciliar registros, adjuntos y procedencia |
+| Auditorías | Ejecutar la auditoría, documentar hallazgos y NCR, emitir el informe y verificar el cierre |
+| Clientes y proveedores | Gestionar una reclamación 8D, abrir una acción de proveedor SCAR y evaluar a un proveedor con evidencia |
+| Calibración | Controlar vencimientos y determinar qué lotes o decisiones quedan afectados por un equipo fuera de tolerancia |
+| Costos y desempeño | Medir el costo de mala calidad, analizar tendencias y seguir los acuerdos de la revisión por dirección |
+
+En paralelo queda validar los habilitadores comerciales del SaaS, como contratación, seats y addons. Para demostrar una ventaja frente a Odoo se deben ejecutar los mismos escenarios con los mismos datos de práctica y comparar qué pasos quedan manuales, cómo se conserva la evidencia y qué decisiones puede verificar un revisor independiente.

@@ -8,9 +8,9 @@ test.use({ locale: 'en-US', timezoneId: 'UTC' });
 const tenant='10000000-0000-4000-8000-000000000001',actor='20000000-0000-4000-8000-000000000007',unit='30000000-0000-4000-8000-000000000001',id='40000000-0000-4000-8000-000000000001';
 const now='2026-11-18T12:00:00Z';
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
-async function fixture(page:Page,readOnly=false){
- const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false};
- const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read'];
+async function fixture(page:Page,readOnly=false,withDestination=false){
+ const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200};
+ const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read',...withDestination?['documents.read']:[]];
  await page.route('**/api/identity/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/identity','');
   const ok=(json:unknown,headers?:Record<string,string>)=>route.fulfill({json,headers});
@@ -22,7 +22,11 @@ async function fixture(page:Page,readOnly=false){
   if(path.startsWith('/organization/units/'))return ok({id:unit,tenant_id:tenant,status:'active',code:'LAB',name:'Synthetic laboratory',unit_type:'site'});
   if(path==='/organization/members')return ok([{id:actor,display_name:'Synthetic coordinator',role:'owner'}],{'X-Tenant-ID':tenant});
   if(path==='/action-center')return ok({scope:'mine',generated_at:now,summary:{total:0,overdue:0,due_soon:0,unassigned:0,by_source:{}},items:[]});
-  if(path==='/processes')return ok([]);
+  if(path==='/processes')return ok(withDestination ? [{id,unit_id:unit,code:'PACK',name:'Packing',status:'active'}] : []);
+  if(path==='/documents' && withDestination) {
+   if(url.searchParams.get('limit')==='100' && state.destinationStatus!==200)return route.fulfill({status:state.destinationStatus,json:{}});
+   return ok([{id,tenant_id:tenant,unit_id:unit,code:'LAB-1',title:'Existing',status:'obsolete',current_revision_id:null}]);
+  }
   if(!path.startsWith('/qms-projects'))return route.fulfill({status:404,json:{}});
   if(req.method()==='GET'){
    if(state.readStatus!==200)return route.fulfill({status:state.readStatus,json:{}});
@@ -81,6 +85,54 @@ test('migration inventory requires project management authority in the selected 
  await page.getByRole('tab', { name: /^Move from another/ }).click();
  await expect(page.getByRole('region', { name: 'Check a document inventory' })).toHaveCount(0);
 });
+
+for (const view of [{ width: 320, theme: 'dark' }, { width: 1280, theme: 'light' }] as const) {
+ test(`destination inventory compares unit codes and clears denied results in ${view.theme} at ${view.width}px`, async ({ page }, testInfo) => {
+  const state = await fixture(page, false, true);
+  const sent: string[] = [];
+  page.on('request', request => sent.push(request.url() + (request.postData() ?? '')));
+  await page.setViewportSize({ width: view.width, height: 900 });
+  await page.emulateMedia({ colorScheme: view.theme });
+  await page.goto('/#implementation-guide-heading');
+  await page.getByRole('combobox', { name: 'Organizational unit', exact: true }).selectOption(unit);
+  await page.getByRole('tab', { name: /^Move from another/ }).click();
+  const panel = page.getByRole('region', { name: 'Check a document inventory' });
+  await expect(page.getByText('Snapshot updated', { exact: false })).toBeVisible();
+  const raw = 'source_id,document_code,title,source_revision,source_process\nS1,LAB-1,DEMO Packing checklist,A,PACK\nS2,LAB-2,DEMO Receiving instruction,A,RECEIVE';
+  await panel.getByLabel('Document inventory CSV').setInputFiles({ name: 'inventory.csv', mimeType: 'text/csv', buffer: Buffer.from(raw) });
+  await panel.getByRole('button', { name: 'Check destination unit' }).press('Enter');
+  await expect(panel.getByText('2 rows compared · 2 need destination review')).toBeVisible();
+  await expect(panel.getByText(/Active process code matches · Document code already exists/)).toBeVisible();
+  await expect(panel.getByText(/Process code not found in this unit · No matching document code/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  const scan = await new AxeBuilder({ page }).include('.guide-inventory').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(scan.violations).toEqual([]);
+  const chrome = page.locator('.qms-app-topbar, .skip-link');
+  const styles = await chrome.evaluateAll(elements => elements.map(element => {
+   const previous = element.getAttribute('style');
+   (element as HTMLElement).style.position = 'static';
+   if (element.classList.contains('skip-link')) (element as HTMLElement).style.display = 'none';
+   return previous;
+  }));
+  try {
+   await panel.screenshot({ path: testInfo.outputPath(`migration-destination-${view.theme}.png`), animations: 'disabled' });
+  } finally {
+   await chrome.evaluateAll((elements, previous) => elements.forEach((element, index) => {
+    const style = previous[index];
+    if (style === null) element.removeAttribute('style'); else element.setAttribute('style', style);
+   }), styles);
+  }
+  state.destinationStatus = 403;
+  await panel.getByRole('button', { name: 'Refresh destination check' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Destination checks require');
+  await expect(panel.getByText(/Document code already exists/)).toHaveCount(0);
+  state.destinationStatus = 200;
+  await panel.getByRole('button', { name: 'Check destination unit' }).click();
+  await expect(panel.getByText('2 rows compared · 2 need destination review')).toBeVisible();
+  expect(state.writeCount).toBe(0);
+  expect(sent.some(request => request.includes('DEMO Packing checklist') || request.includes('DEMO%20Packing%20checklist'))).toBe(false);
+ });
+}
 
 for (const view of [{ width: 375, theme: 'light', name: 'mobile' }, { width: 1280, theme: 'dark', name: 'desktop-dark' }] as const) {
  test(`the ${view.name} roadmap separates reported work and recommends a blocked step`, async ({ page, browserName }) => {

@@ -1,3 +1,5 @@
+import type { GuideRecord, MigrationDestination } from "./guided-journey-data";
+
 export const inventoryByteLimit = 256 * 1024;
 const rowLimit = 500;
 
@@ -11,6 +13,29 @@ const fields = [
 
 type InventoryField = (typeof fields)[number]["key"];
 type InventoryRow = Record<InventoryField, string> & { number: number };
+type ProcessMatch = "active" | "archived" | "ambiguous" | "missing" | "unchecked";
+type DocumentMatch = "existing" | "no_unit_match" | "unchecked";
+
+export function compareMigrationDestination(rows: InventoryRow[], destination: MigrationDestination) {
+  const normalize = (code: string) => code.trim().toLowerCase();
+  const documents = new Set(destination.documents.records.map(document => normalize(document.code)));
+  const processes = new Map<string, GuideRecord[]>();
+  for (const process of destination.processes.records) {
+    const code = normalize(process.code);
+    const previous = processes.get(code);
+    if (previous) previous.push(process);
+    else processes.set(code, [process]);
+  }
+  return rows.map(row => {
+    const matches = processes.get(normalize(row.source_process)) ?? [];
+    let process: ProcessMatch = destination.processes.limited ? "unchecked" : "missing";
+    if (matches.length > 1) process = "ambiguous";
+    else if (matches.length === 1) process = matches[0].state === "active" ? "active" : "archived";
+    const document: DocumentMatch = documents.has(normalize(row.document_code)) ? "existing"
+      : destination.documents.limited ? "unchecked" : "no_unit_match";
+    return { ...row, process, document, needsReview: process !== "active" || document !== "no_unit_match" };
+  });
+}
 type CsvRecord = { number: number; cells: string[] };
 type InventoryIssue = { number: number; messages: string[] };
 
