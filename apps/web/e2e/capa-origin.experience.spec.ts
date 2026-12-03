@@ -40,6 +40,8 @@ const processId = "33333333-3333-4333-8333-333333333333";
 const sourceA = "44444444-4444-4444-8444-444444444444";
 const sourceB = "55555555-5555-4555-8555-555555555555";
 const capaId = "66666666-6666-4666-8666-666666666666";
+const company = "77777777-7777-4777-8777-777777777777";
+const actor = "88888888-8888-4888-8888-888888888888";
 const caps = ["ncr.read", "risks.read", "processes.read", "capa.read", "capa.manage"];
 type Kind = "ncr" | "risk";
 type State = {
@@ -85,7 +87,6 @@ function capa(kind: Kind, id = sourceA, unit = unitA, code = "RELATED-CAPA", rec
   };
 }
 async function fixture(page: Page, kind: Kind, options: { capabilities?: string[]; sourceState?: string } = {}) {
-  await authenticateWithKeycloak(page, { username: "pmc-user-a", password: String(password) });
   const state: State = {
     capabilities: options.capabilities ?? [...caps], getStatus: 200, postStatus: 201,
     mismatch: false, paged: false, hold: false, sourceState: options.sourceState ?? "draft",
@@ -99,6 +100,7 @@ async function fixture(page: Page, kind: Kind, options: { capabilities?: string[
   await page.route("**/api/identity/**", async (route) => {
     const request = route.request(); const url = new URL(request.url());
     const path = url.pathname.replace("/api/identity", ""); const method = request.method();
+    const headers = { "X-Tenant-ID": company };
     if (method !== "GET") {
       if (method === "POST" && path === "/capas") {
         const body = request.postDataJSON() as Record<string, unknown>;
@@ -112,7 +114,13 @@ async function fixture(page: Page, kind: Kind, options: { capabilities?: string[
     const unit = url.searchParams.get("unit_id") ?? unitA;
     const sourceId = unit === unitA ? sourceA : sourceB;
     let body: unknown;
-    if (path === "/organization/units") body = [
+    if (path === "/auth/me") return route.fulfill({
+      json: { id: actor, current_tenant_id: company, display_name: "Synthetic CAPA author" },
+      headers: { ...headers, "Set-Cookie": `pm_csrf=${"x".repeat(40)}; Path=/; SameSite=Lax` },
+    });
+    if (path === "/auth/tenants") body = [{ id: company, name: "Synthetic CAPA company", slug: "synthetic-capa", role: "member" }];
+    else if (path === "/qms-access/active-capabilities") body = { capabilities: state.capabilities };
+    else if (path === "/organization/units") body = [
       { id: unitA, code: "SOURCE-A", name: "Synthetic source unit A", status: "active" },
       { id: unitB, code: "SOURCE-B", name: "Synthetic source unit B", status: "active" },
     ];
@@ -140,8 +148,8 @@ async function fixture(page: Page, kind: Kind, options: { capabilities?: string[
     } else if (path === "/capas") body = [state.created ?? capa(kind)];
     else if (path === `/capas/${capaId}`) body = state.created ?? capa(kind);
     else if (/^\/capas\/[^/]+\/(actions|effectiveness-reviews)$/.test(path)) body = [];
-    else return route.fallback();
-    return route.fulfill({ status: 200, json: body });
+    else return route.fulfill({ status: 404, json: { detail: "Outside synthetic CAPA fixture" } });
+    return route.fulfill({ status: 200, json: body, headers });
   });
   await page.goto(kind === "ncr" ? "/#ncr-heading" : "/#risks-heading", { waitUntil: "networkidle" });
   const panel = page.locator(`section[aria-labelledby="${kind === "ncr" ? "ncr" : "risks"}-heading"]`);
@@ -153,7 +161,7 @@ async function fixture(page: Page, kind: Kind, options: { capabilities?: string[
   } };
 }
 test.describe("CAPA from source fixtures (no backend mutations)", () => {
-  test.beforeEach(() => test.skip(!password, "Synthetic development credential was not provided"));
+  test.use({ viewport: { width: 1440, height: 900 } });
   for (const kind of ["ncr", "risk"] as const) {
     test(`${kind} shows exact related actions and opens the selected CAPA`, async ({ page }) => {
       const { state, related } = await fixture(page, kind);
@@ -265,14 +273,25 @@ test.describe("CAPA from source fixtures (no backend mutations)", () => {
     await expect(related.getByRole("button", { name: "Create CAPA", exact: true })).toHaveCount(0); expect(state.posts).toEqual([]);
   });
   test("related actions and their form fit mobile and desktop with accessible names", async ({ page }, testInfo) => {
-    const { related } = await fixture(page, "risk"); await related.getByRole("button", { name: "Create CAPA", exact: true }).click();
-    for (const width of [375, 1440]) {
+    const { panel, related, state } = await fixture(page, "risk");
+    await page.setViewportSize({ width: 375, height: 900 });
+    const register = panel.getByRole("complementary", { name: "Risk register" });
+    await register.getByRole("button", { name: /SOURCE-A Synthetic risk source/ }).press("Enter");
+    await expect(panel.getByRole("heading", { name: "Synthetic risk source" })).toBeFocused();
+    await related.getByRole("button", { name: "Create CAPA", exact: true }).click();
+    const form = related.getByRole("form", { name: "Create corrective action" });
+    const draftCode = form.getByRole("textbox", { name: "CAPA code" });
+    await draftCode.fill("SYNTHETIC-DRAFT");
+    for (const width of [320, 375, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(related.getByRole("form", { name: "Create corrective action" })).toBeVisible();
+      await page.emulateMedia({ colorScheme: width === 320 ? "dark" : "light" });
+      await expect(form).toBeVisible();
+      await expect(draftCode).toHaveValue("SYNTHETIC-DRAFT");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
       const accessibility = await new AxeBuilder({ page }).include(".related-capas").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
       expect(accessibility.violations).toEqual([]);
       await testInfo.attach(`source-CAPA-${width}`, { body: await related.screenshot(), contentType: "image/png" });
     }
+    expect(state.posts).toEqual([]);
   });
 });

@@ -14,6 +14,40 @@ async function authenticateOwner(page: Page) {
   await expect(page.getByRole("heading", { name: "Audit trail" })).toBeVisible();
 }
 
+async function openFirstAuditEvent(page: Page) {
+  const firstEvent = page.locator(".audit-event").first();
+  const eventSummary = firstEvent.locator(":scope > summary");
+  const identifiers = firstEvent.locator(".audit-event-identifiers");
+  await expect(eventSummary).toBeVisible();
+  await eventSummary.click();
+  await expect(identifiers).toBeVisible();
+  await expect(identifiers).toHaveJSProperty("open", false);
+  return identifiers;
+}
+
+test("audit event opens independently of its technical identifiers", async ({ page }) => {
+  const company = "10000000-0000-4000-8000-000000000001";
+  const actor = "20000000-0000-4000-8000-000000000001";
+  await page.route("**/api/identity/**", (route) => {
+    const path = new URL(route.request().url()).pathname.replace("/api/identity", "");
+    if (path === "/auth/me") return route.fulfill({ json: { id: actor, current_tenant_id: company, display_name: "Synthetic owner" } });
+    if (path === "/auth/tenants") return route.fulfill({ json: [{ id: company, name: "Synthetic audit company", slug: "synthetic-audit", role: "owner" }] });
+    if (path === "/qms-access/active-capabilities") return route.fulfill({ json: { capabilities: [] } });
+    if (path === "/audit/events") return route.fulfill({ json: { items: [{
+      id: "30000000-0000-4000-8000-000000000001", occurred_at: "2026-12-03T19:00:00Z",
+      actor_display_name: "Synthetic owner", actor_role: "owner", action: "organization.unit.updated",
+      resource_type: "organization_unit", resource_id: company, request_id: "synthetic-audit-request",
+      schema_version: 1, changed_fields: ["name"], old_values: { name: "Receiving" }, new_values: { name: "Inspection" },
+    }], next_cursor: null } });
+    return route.fulfill({ status: 404, json: { detail: "Outside synthetic audit fixture" } });
+  });
+  await page.goto("/#audit-heading");
+  const identifiers = await openFirstAuditEvent(page);
+  await expect(page.getByRole("table", { name: /Field changes for/ })).toContainText("Inspection");
+  await identifiers.locator(":scope > summary").press("Enter");
+  await expect(identifiers.getByText("synthetic-audit-request")).toBeVisible();
+});
+
 for (const viewport of [
   { name: "mobile", width: 375, height: 812 },
   { name: "desktop", width: 1440, height: 1000 },
@@ -26,8 +60,7 @@ for (const viewport of [
     if (await skeleton.count()) await expect(skeleton).toBeHidden({ timeout: 10_000 });
     await expect(page.getByRole("form", { name: "Filter audit history" })).toBeVisible();
 
-    const firstEvent = page.locator(".audit-event").first();
-    if (await firstEvent.count()) await firstEvent.locator("summary").click();
+    await openFirstAuditEvent(page);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

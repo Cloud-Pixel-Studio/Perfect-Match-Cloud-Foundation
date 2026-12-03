@@ -1,9 +1,11 @@
 """Check workflow guards and execute its actual jq report validators."""
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,45 @@ class CandidateWorkflowTests(unittest.TestCase):
         self.assertEqual(scan.count('if length == 1 then .[0] else error('), 2)
         self.assertNotIn("jq -r '.[0]'", scan)
         self.assertIn('trivy image --format json --scanners vuln', scan)
+
+    def test_candidate_digest_guard_rejects_unexpected_or_ambiguous_images(self):
+        keycloak = self._candidate_image("KEYCLOAK_PR_IMAGE")
+        seaweedfs = self._candidate_image("SEAWEEDFS_PR_IMAGE")
+
+        def repository_digest(image):
+            tag, digest = image.split("@", 1)
+            return f"{tag.rsplit(':', 1)[0]}@{digest}"
+
+        expected_keycloak = repository_digest(keycloak)
+        expected_seaweedfs = repository_digest(seaweedfs)
+        step = self._step("Scan resolved candidate digests and record gate on PR")
+        guard = step.split("run: |\n", 1)[1].split("trivy image", 1)[0]
+        examples = (
+            ([expected_keycloak], [expected_seaweedfs], True),
+            ([expected_keycloak[:-64] + "a" * 64], [expected_seaweedfs], False),
+            ([expected_keycloak, expected_keycloak], [expected_seaweedfs], False),
+            ([expected_keycloak], [expected_seaweedfs[:-64] + "a" * 64], False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = Path(directory) / "artifacts"
+            artifacts.mkdir()
+            for keycloak_digests, seaweedfs_digests, allowed in examples:
+                with self.subTest(keycloak=keycloak_digests, seaweedfs=seaweedfs_digests):
+                    for name, values in (("keycloak", keycloak_digests), ("seaweedfs", seaweedfs_digests)):
+                        (artifacts / f"{name}-resolved-digests.json").write_text(json.dumps(values), encoding="utf-8")
+                    result = subprocess.run(["bash", "-c", guard], cwd=directory, check=False,
+                                            capture_output=True, text=True, env={
+                                                **os.environ, "KEYCLOAK_PR_IMAGE": keycloak, "SEAWEEDFS_PR_IMAGE": seaweedfs,
+                                            })
+                    self.assertEqual(result.returncode == 0, allowed, result.stderr)
+
+    def test_keycloak_candidate_matches_integrated_runtime_and_evidence(self):
+        candidate = self._candidate_image("KEYCLOAK_PR_IMAGE")
+        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        security = (ROOT / ".github/workflows/security.yml").read_text(encoding="utf-8")
+        self.assertIn(f"image: {candidate}\n", compose)
+        self.assertIn(f"--output artifacts/trivy-keycloak-image.json {candidate}\n", security)
+        self.assertIn(f"--output artifacts/sbom-keycloak.json {candidate}\n", security)
 
     def test_pr_reports_reject_malformed_vulnerability_sections(self):
         scan = self._step("Scan resolved candidate digests and record gate on PR")
@@ -111,6 +152,11 @@ class CandidateWorkflowTests(unittest.TestCase):
     def _report_steps():
         return ("Scan resolved candidate digests and record gate on PR",
                 "Scan candidate images (do not deploy)")
+
+    def _candidate_image(self, name):
+        match = re.search(rf"(?m)^      {name}: ([^\s]+@sha256:[a-f0-9]{{64}})$", self.content)
+        self.assertIsNotNone(match, f"{name} must use a digest-pinned image")
+        return match[1]
 
     def _validate_report(self, step, report):
         programs = re.findall(r"jq -e\s+'([^']+)'\s+\"\$report\"", self._step(step))
