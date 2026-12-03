@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect,test,type Locator,type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { journeys } from '../src/lib/guided-journeys';
-import type { DocumentImportDraft } from '../src/lib/guided-journey-data';
+import type { DocumentImportDraft, EvidenceImportBatch, EvidenceImportReceipt } from '../src/lib/guided-journey-data';
 import type { ReviewDecision, ReviewSubmission, ReviewView } from '../src/lib/document-migration-review';
 import { sourceManifestTemplate } from '../src/lib/document-migration-reconciliation';
 import type { ProjectDetail } from '../src/lib/qms-projects';
@@ -14,18 +14,22 @@ const reviewingActor='20000000-0000-4000-8000-000000000008';
 const importedId=(base: string,index: number)=>base.slice(0,-1)+String(index+1);
 const attachmentPath=(index: number)=>`/documents/${importedId(id,index)}/revisions/${importedId(unit,index)}/file`;
 const now='2026-11-18T12:00:00Z';
+const evidenceSlot=(index:number)=>`60000000-0000-4000-8000-00000000000${index+1}`;
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
 async function fixture(page:Page,readOnly=false,withDestination=false,author=false){
  const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200,
   author, importWrites:[] as (DocumentImportDraft & { unit_id:string })[], importStatus:201,
   attachments:0, storedFile:null as Buffer | null, disconnectOnUpload:false, reviewer:false, revokeReview:false,
   otherFiles:new Map<number,Buffer>(), uploadOrder:[] as number[], blockedUpload:-1,
-  review:null as ReviewView | null, submits:[] as ReviewSubmission[], decisions:0, dropReviewReply:false};
+  review:null as ReviewView | null, submits:[] as ReviewSubmission[], decisions:0, dropReviewReply:false,
+  evidenceAccess:false, evidenceRequests:[] as (EvidenceImportBatch & {unit_id:string})[],
+  evidenceReceipt:null as (EvidenceImportReceipt & {unit_id:string}) | null, dropEvidenceReply:false};
  const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read',...withDestination?['documents.read']:[]];
  await page.route('**/api/identity/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/identity','');
   const currentActor=state.reviewer?reviewingActor:actor;
-  const currentCaps=state.reviewer?['projects.read','documents.read',...state.revokeReview?[]:['documents.review']]:caps;
+  const currentCaps=state.reviewer?['projects.read','documents.read',...state.revokeReview?[]:['documents.review']]
+   :[...caps,...state.evidenceAccess?['controls.read','control_instances.read','control_instances.manage']:[]];
   const ok=(json:unknown,headers?:Record<string,string>)=>route.fulfill({json,headers});
   if(path==='/auth/me')return ok({id:currentActor,current_tenant_id:tenant,display_name:'Synthetic project coordinator',email:null},{'Set-Cookie':'pm_csrf='+('x'.repeat(40))+'; Path=/; SameSite=Lax'});
   if(path==='/auth/tenants')return ok([{id:tenant,name:'DEMO Project Company',slug:'demo-project',role:'owner'}]);
@@ -36,6 +40,28 @@ async function fixture(page:Page,readOnly=false,withDestination=false,author=fal
   if(path==='/organization/members')return ok([{id:actor,display_name:'Synthetic coordinator',role:'owner'}],{'X-Tenant-ID':tenant});
   if(path==='/action-center')return ok({scope:'mine',generated_at:now,summary:{total:0,overdue:0,due_soon:0,unassigned:0,by_source:{}},items:[]});
   if(path==='/processes')return ok(withDestination ? [{id,unit_id:unit,code:'PACK',name:'Packing',status:'active'}] : []);
+  if(path==='/control-instances' && state.evidenceAccess)return ok([{id,unit_id:unit,process_id:id,code:'IMP-PACK',name:'Packing control',status:'active',implementation_status:'evidence_required'}]);
+  if(path==='/control-instance-evidence' && state.evidenceAccess && url.searchParams.get('instance_id')===id) {
+   return ok(['Receiving record','Verification record','Existing operator record'].map((name,index)=>({id:evidenceSlot(index),name,sequence:index+1,
+    control_instance_id:id,document_id:null,document_revision_id:null,status:'draft',row_version:index===2?2:1,evidence_summary:index===2?'Existing operator summary':''})));
+  }
+  if(path.startsWith('/control-instance-evidence/import-batches')) {
+   if(!state.evidenceAccess)return route.fulfill({status:403,json:{}});
+   const headers={'X-Tenant-ID':tenant};
+   if(req.method()==='POST') {
+    expect(req.headers()['x-csrf-token']).toBeTruthy();
+    const body=req.postDataJSON() as EvidenceImportBatch & {unit_id:string};
+    state.evidenceRequests.push(body);
+    if(state.evidenceReceipt)return ok(state.evidenceReceipt,headers);
+    state.evidenceReceipt={batch_id:body.batch_id,unit_id:body.unit_id,control_instance_id:body.control_instance_id,
+     entries:body.rows.map((row,index)=>({ordinal:index+1,evidence_id:row.evidence_id,source_id:row.source_id,
+      source_control:row.source_control,source_system:body.source_system}))};
+    if(state.dropEvidenceReply)return route.abort('connectionreset');
+    return route.fulfill({status:201,headers,json:state.evidenceReceipt});
+   }
+   if(state.evidenceReceipt && path.endsWith(state.evidenceReceipt.batch_id))return ok(state.evidenceReceipt,headers);
+   return route.fulfill({status:404,json:{}});
+  }
   if(path==='/documents' && withDestination) {
    if(url.searchParams.get('limit')==='100' && state.destinationStatus!==200)return route.fulfill({status:state.destinationStatus,json:{}});
    return ok([{id,tenant_id:tenant,unit_id:unit,code:'LAB-1',title:'Existing',status:'obsolete',current_revision_id:null}]);
@@ -233,6 +259,67 @@ async function captureImporter(page: Page, importer: Locator, path: string) {
    if(previous[index]===null)element.removeAttribute('style');else element.setAttribute('style',previous[index]);
   }),styles);
  }
+}
+
+for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {
+ test(`evidence import maps unused drafts and recovers the receipt at ${view.width}px in ${view.theme}`, async ({page}, testInfo) => {
+  const state=await fixture(page);
+  state.evidenceAccess=true;
+  state.dropEvidenceReply=true;
+  const sent: string[]=[];
+  page.on('request',req=>sent.push(req.url()+(req.postData()??'')));
+  await page.setViewportSize({width:view.width,height:900});
+  await page.emulateMedia({colorScheme:view.theme});
+  await page.goto('/#implementation-guide-heading');
+  await page.getByRole('combobox',{name:'Organizational unit',exact:true}).selectOption(unit);
+  await page.getByRole('tab',{name:/^Move from another/}).click();
+  if(view.width===320)await page.getByRole('button',{name:'View all steps'}).press('Enter');
+  await page.locator('#guide-step-list').getByRole('button',{name:/Implement controls and supply evidence/}).press('Enter');
+  const importer=page.getByRole('region',{name:'Import control evidence'});
+  await importer.getByRole('textbox',{name:'Find a control by code or name'}).fill('Packing');
+  await importer.getByRole('button',{name:'Find controls'}).press('Enter');
+  await importer.getByRole('combobox',{name:'Control implementation'}).selectOption(id);
+  const input=importer.getByLabel('Source evidence CSV');
+  await input.setInputFiles({name:'invalid.csv',mimeType:'text/csv',buffer:Buffer.from('source_id,source_control\nDEMO-1,PACK')});
+  await expect(importer.getByRole('alert')).toContainText('Use the three column headers');
+  const csv='source_id,source_control,evidence_summary\nDEMO-SOURCE-01,PACK-OLD,Private synthetic receiving summary\nDEMO-SOURCE-02,PACK-OLD,Synthetic verification summary';
+  await input.setInputFiles({name:'evidence.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+  await importer.getByRole('textbox',{name:'Source system',exact:true}).fill('Synthetic legacy QMS');
+  const first=importer.getByRole('combobox',{name:'Destination for DEMO-SOURCE-01'});
+  const second=importer.getByRole('combobox',{name:'Destination for DEMO-SOURCE-02'});
+  await expect(first.locator('option',{hasText:'Existing operator record'})).toHaveCount(0);
+  await first.selectOption(evidenceSlot(0));
+  await expect(second.locator(`option[value="${evidenceSlot(0)}"]`)).toBeDisabled();
+  await second.selectOption(evidenceSlot(1));
+  await importer.getByRole('button',{name:'Review evidence mapping'}).press('Enter');
+  await expect(importer.getByRole('heading',{name:'Confirm evidence import'})).toBeFocused();
+  expect(state.evidenceRequests).toHaveLength(0);
+  expect(sent.some(line=>line.includes('Private synthetic receiving summary'))).toBe(false);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+  expect((await new AxeBuilder({page}).include('.guide-evidence-import').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+  await captureImporter(page,importer,testInfo.outputPath(`evidence-confirmation-${view.theme}.png`));
+  await importer.getByRole('button',{name:'Import evidence drafts'}).press('Enter');
+  await expect(importer.getByRole('alert')).toContainText('The import could not be confirmed');
+  await importer.getByRole('button',{name:'Retry same evidence import'}).click();
+  await expect(importer.getByRole('heading',{name:'Evidence import receipt'})).toBeFocused();
+  expect(state.evidenceRequests).toHaveLength(2);
+  expect(state.evidenceRequests[0]).toEqual(state.evidenceRequests[1]);
+  expect(state.evidenceRequests[0]).toMatchObject({control_instance_id:id,unit_id:unit,
+   rows:[{source_id:'DEMO-SOURCE-01',evidence_id:evidenceSlot(0)},{source_id:'DEMO-SOURCE-02',evidence_id:evidenceSlot(1)}]});
+  await importer.getByText('View imported evidence',{exact:true}).click();
+  await captureImporter(page,importer,testInfo.outputPath(`evidence-receipt-${view.theme}.png`));
+  await importer.getByRole('button',{name:'Start another import'}).click();
+  await importer.getByText('Find an evidence import receipt',{exact:true}).click();
+  await importer.getByRole('textbox',{name:'Evidence batch ID'}).fill(state.evidenceRequests[0].batch_id);
+  await importer.getByRole('button',{name:'Find evidence receipt'}).click();
+  await expect(importer.getByRole('heading',{name:'Evidence import receipt'})).toBeFocused();
+  expect(state.evidenceRequests).toHaveLength(2);
+  expect(state.writeCount).toBe(0);
+  state.evidenceAccess=false;
+  await importer.getByRole('button',{name:'Find evidence receipt'}).click();
+  await expect(importer).toHaveCount(0);
+  expect(state.evidenceRequests).toHaveLength(2);
+ });
 }
 
 for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {

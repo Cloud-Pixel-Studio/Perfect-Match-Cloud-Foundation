@@ -109,7 +109,11 @@ Si un PDF queda sin confirmar, la tanda se detiene y conserva la selección en l
 
 `POST /control-instance-evidence/import-batches` aplica hasta 50 registros a borradores vacíos de una implementación de control activa. La operación exige `projects.manage` y `control_instances.manage` en la unidad. Cada fila identifica el requisito de evidencia de destino por su ID de evidencia, el identificador y control de origen, y un resumen o una revisión documental. Los enlaces documentales exigen lectura de Documentos y una revisión liberada y limpia en el mismo proceso.
 
-La API conserva el sistema, identificador y control originales. Una colisión revierte el lote completo junto con sus eventos de auditoría. El autor puede repetir el mismo envío y recuperar el recibo con `GET /control-instance-evidence/import-batches/{batch_id}?unit_id=…`. Las evidencias siguen en borrador y pasan por el envío y la revisión ordinarios. Quedan pendientes el asistente de mapeo en navegador, la importación del historial de versiones y la conciliación de evidencias fuera de una implementación de control.
+La API conserva el sistema, identificador y control originales. Una colisión revierte el lote completo junto con sus eventos de auditoría. El autor puede repetir el mismo envío y recuperar el recibo con `GET /control-instance-evidence/import-batches/{batch_id}?unit_id=…`. Las evidencias siguen en borrador y pasan por el envío y la revisión ordinarios.
+
+En **Move from another QMS or files → Implement controls and supply evidence**, el autor puede buscar una implementación activa y asignar hasta 50 resúmenes a requisitos vacíos mediante un CSV. El CSV queda en el navegador hasta la confirmación. Si se pierde la respuesta, la pantalla permite repetir la solicitud con el mismo ID o recuperar el recibo. Los vínculos a revisiones liberadas pueden añadirse en **Controls & evidence** antes de presentar el borrador. Quedan pendientes la importación del historial de versiones, la conciliación de evidencias fuera de un control y la validación con OIDC real.
+
+[Confirmación en escritorio](reviews/2026-12-03/control-evidence-migration/evidence-confirmation-light.png) · [Recibo en móvil](reviews/2026-12-03/control-evidence-migration/evidence-receipt-dark.png)
 
 ## Trabajo para superar la referencia funcional
 
