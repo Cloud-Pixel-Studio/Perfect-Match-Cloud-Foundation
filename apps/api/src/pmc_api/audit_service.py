@@ -1599,7 +1599,27 @@ DOCUMENT_REVISION_AUDIT_FIELDS = frozenset(
     }
 )
 
+DOCUMENT_IMPORT_REVIEW_AUDIT_FIELDS = frozenset(
+    {
+        "unit_id",
+        "batch_id",
+        "author_user_id",
+        "manifest_sha256",
+        "status",
+        "reviewer_user_id",
+        "item_count",
+        "reason_hash",
+    }
+)
+
 DOCUMENT_ACTIONS = {
+    **{
+        f"document_import.{action}": (
+            "qms_document_import_review",
+            DOCUMENT_IMPORT_REVIEW_AUDIT_FIELDS,
+        )
+        for action in ("submitted", "accepted", "returned")
+    },
     "document.created": (
         "qms_document",
         frozenset(

@@ -274,6 +274,155 @@ def test_import_attachment_status_preserves_receipt_and_private_file(
     assert revision["status"] == "draft" and revision["approved_by_user_id"] is None
 
 
+def review_payload(case: Boundary, code: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    grant(
+        case, "member", "projects.manage", "documents.author", "projects.read", "documents.review"
+    )
+    grant(case, "admin", "projects.read", "documents.review")
+    body = import_payload(case, code)
+    receipt = case.call("POST", "/documents/import-batches", body, role="member", expected=201)
+    source = body["rows"][0]
+    return {
+        "id": str(uuid4()),
+        "unit_id": str(SITE),
+        "batch_id": body["batch_id"],
+        "manifest_sha256": "a" * 64,
+        "entries": [
+            {
+                "source_system": body["source_system"],
+                "source_id": source["source_id"],
+                "source_revision": source["source_revision"],
+                "source_process": source["source_process"],
+                "document_code": code,
+                "title": source["title"],
+                "pdf_sha256": None,
+                "pdf_size": None,
+            }
+        ],
+    }, receipt["entries"][0]
+
+
+def test_import_review_preserves_independent_decision_and_audit(boundary: Boundary) -> None:
+    case = boundary
+    payload, entry = review_payload(case, "MANIFEST-REVIEW")
+    base = "/documents/import-reviews"
+    path = f"{base}/{payload['id']}"
+    decision = {"status": "accepted", "reason": "Cross-checked the synthetic source manifest."}
+    stale = {**payload, "entries": [{**payload["entries"][0], "source_revision": "OTHER"}]}
+    case.call("POST", base, stale, role="member", expected=409)
+    case.call("POST", base, payload, role="admin", expected=403)
+    before = case.call("POST", base, payload, role="member", expected=201)
+    assert before["status"] == "submitted" and not before["can_decide"]
+    assert before["entries"][0]["revision_id"] == entry["revision_id"]
+    assert case.call("POST", base, payload, role="member") == before
+    case.call("POST", base, {**payload, "manifest_sha256": "b" * 64}, role="member", expected=409)
+    case.call("POST", base, {**payload, "id": str(uuid4())}, role="member", expected=409)
+    pending = case.call("GET", f"{base}?unit_id={SITE}", role="admin")
+    assert pending["can_review"] is True and [row["id"] for row in pending["items"]] == [
+        payload["id"]
+    ]
+    assert case.call("GET", f"{path}?unit_id={SITE}", role="admin")["can_decide"]
+    case.call("GET", f"{path}?unit_id={B_SITE}", role="admin", expected=403)
+    case.call("GET", f"{path}?unit_id={SITE}", role="auditor", expected=403)
+    with case.runtime.connect() as db:
+        context(db, USERS["owner"], B)
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_reviews")) == 0
+    private_receipt = f"/documents/import-batches/{payload['batch_id']}?unit_id={SITE}"
+    grant(case, "admin", "projects.manage", "processes.read", "documents.author")
+    case.call("GET", private_receipt, role="admin", expected=404)
+    response = case.clients["admin"].get(f"{path}?unit_id={SITE}")
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.headers["X-Tenant-ID"] == str(A)
+    case.call("POST", f"{path}/decision?unit_id={SITE}", decision, role="member", expected=403)
+    with case.runtime.begin() as db:
+        context(db, USERS["member"], A)
+        assert (
+            db.execute(
+                text("UPDATE qms_document_import_reviews SET status='accepted' RETURNING id")
+            ).all()
+            == []
+        )
+    accepted = case.call("POST", f"{path}/decision?unit_id={SITE}", decision, role="admin")
+    assert accepted["status"] == "accepted" and accepted["reviewer_user_id"] == str(USERS["admin"])
+    assert case.call("POST", f"{path}/decision?unit_id={SITE}", decision, role="admin") == accepted
+    case.call(
+        "POST",
+        f"{path}/decision?unit_id={SITE}",
+        {**decision, "status": "returned"},
+        role="admin",
+        expected=409,
+    )
+    case.call("POST", base, {**payload, "id": str(uuid4())}, role="member", expected=409)
+    actual = case.call("GET", f"/documents/{entry['document_id']}/revisions", role="member")[0]
+    assert actual["status"] == "draft" and actual["approved_by_user_id"] is None
+    with case.admin.connect() as db:
+        events = db.execute(
+            text("""
+            SELECT action,actor_user_id FROM audit_events
+            WHERE resource_id=:id AND action LIKE 'document_import.%' ORDER BY action
+            """),
+            {"id": UUID(payload["id"])},
+        ).all()
+        assert [(row.action, row.actor_user_id) for row in events] == [
+            ("document_import.accepted", USERS["admin"]),
+            ("document_import.submitted", USERS["member"]),
+        ]
+
+
+def test_import_review_returns_changed_batch_for_reconciliation(
+    boundary: Boundary, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = boundary
+    payload, entry = review_payload(case, "CHANGED-SNAPSHOT")
+    base = "/documents/import-reviews"
+    decision_path = f"{base}/{payload['id']}/decision?unit_id={SITE}"
+    case.call("POST", base, payload, role="member", expected=201)
+    storage = MemoryStorage()
+    monkeypatch.setattr(documents, "get_object_storage", lambda: storage)
+    monkeypatch.setattr(documents, "scan", lambda _payload: ScanVerdict.CLEAN)
+    response = case.clients["member"].put(
+        f"/documents/{entry['document_id']}/revisions/{entry['revision_id']}/file",
+        content=PDF,
+        headers={"Content-Type": "application/pdf"},
+    )
+    assert response.status_code == 202
+    case.call(
+        "POST",
+        decision_path,
+        {"status": "accepted", "reason": "Unchanged"},
+        role="admin",
+        expected=409,
+    )
+    returned = case.call(
+        "POST",
+        decision_path,
+        {"status": "returned", "reason": "PDF added after submission"},
+        role="admin",
+    )
+    assert returned["status"] == "returned"
+    revised = {
+        **payload,
+        "id": str(uuid4()),
+        "manifest_sha256": "b" * 64,
+        "entries": [
+            {
+                **payload["entries"][0],
+                "pdf_sha256": hashlib.sha256(PDF).hexdigest(),
+                "pdf_size": len(PDF),
+            }
+        ],
+    }
+    submitted = case.call("POST", base, revised, role="member", expected=201)
+    assert submitted["entries"][0]["pdf_size"] == len(PDF)
+    after = case.call(
+        "POST",
+        f"{base}/{revised['id']}/decision?unit_id={SITE}",
+        {"status": "accepted", "reason": "Verified the revised PDF manifest"},
+        role="admin",
+    )
+    assert after["status"] == "accepted"
+
+
 def test_parallel_retries_write_one_import_batch(boundary: Boundary) -> None:
     case = boundary
     grant(case, "member", "projects.manage", "documents.author")
@@ -290,6 +439,36 @@ def test_parallel_retries_write_one_import_batch(boundary: Boundary) -> None:
         results = [future.result(timeout=20) for future in pending]
     assert sorted(result[0] for result in results) == [200, 201]
     assert results[0][1] == results[1][1]
+
+
+def test_competing_import_review_decisions_record_one_result(boundary: Boundary) -> None:
+    case = boundary
+    payload, _ = review_payload(case, "REVIEW-RACE")
+    base = "/documents/import-reviews"
+    case.call("POST", base, payload, role="member", expected=201)
+    path = f"{base}/{payload['id']}/decision?unit_id={SITE}"
+    barrier = Barrier(2)
+
+    def send(status: str) -> int:
+        barrier.wait(timeout=5)
+        response = case.clients["admin"].post(
+            path, json={"status": status, "reason": "Synthetic review"}
+        )
+        return int(response.status_code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        accepted = pool.submit(send, "accepted")
+        returned = pool.submit(send, "returned")
+        assert sorted([accepted.result(timeout=10), returned.result(timeout=10)]) == [200, 409]
+    with case.admin.connect() as db:
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM audit_events WHERE action IN ('document_import.accepted','document_import.returned')"
+                )
+            )
+            == 1
+        )
 
 
 def document(

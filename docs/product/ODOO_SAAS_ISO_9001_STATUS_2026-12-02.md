@@ -81,9 +81,17 @@ Después del envío, incluso si se pierde la respuesta, la guía comprueba el ta
 
 Desde el recibo, el autor puede descargar una plantilla y comparar hasta 50 filas de una exportación adaptada a sus ocho columnas. Se cotejan el sistema, identificador, revisión y proceso de origen, el código y título documental, y el tamaño y SHA-256 de los PDF de destino. Se identifican registros ausentes en ambos sentidos, diferencias de metadatos, archivos faltantes o inesperados, archivos distintos y resultados de escaneo que requieren atención.
 
-El CSV permanece en el navegador. Cada comparación y descarga vuelven a comprobar el acceso a la unidad y el estado de las revisiones. La descarga JSON incluye fecha, unidad, lote, responsable del cotejo, huella del manifiesto y resultados por registro para revisión independiente. El cotejo lee el tamaño y hash registrados durante la carga privada y conserva el estado del proyecto y la aprobación documental. Siguen pendientes la aceptación formal en el sistema, la carga masiva de adjuntos y la importación de evidencias y revisiones históricas.
+El CSV permanece en el navegador. Cada comparación y descarga vuelven a comprobar el acceso a la unidad y el estado de las revisiones. La descarga JSON incluye fecha, unidad, lote, responsable del cotejo, huella del manifiesto y resultados por registro para revisión independiente. El cotejo lee el tamaño y hash registrados durante la carga privada y conserva el estado del proyecto y la aprobación documental.
 
 [Resultado en escritorio claro](reviews/2026-12-03/document-reconciliation/import-reconciliation-light.png) · [Resultado en móvil oscuro](reviews/2026-12-03/document-reconciliation/import-reconciliation-dark.png)
+
+## Revisión independiente del lote · 3 diciembre 2026
+
+La API `POST /documents/import-reviews` permite al autor presentar un lote cuando coinciden todos sus registros y los PDF esperados están aceptados por el escáner. Un registro de origen sin PDF se puede presentar si su revisión de destino tampoco tiene archivo. La base compara los metadatos normalizados con la procedencia y las revisiones antes de conservar una copia de los registros cotejados. La solicitud indica la huella del manifiesto y el CSV original permanece con el usuario. Repetir el mismo envío con el mismo ID conserva el expediente.
+
+El revisor de la unidad necesita `projects.read` y `documents.review`. Puede consultar los expedientes presentados y, como persona distinta del autor, aceptar o devolver mediante `POST /documents/import-reviews/{review_id}/decision?unit_id=…`, con un motivo. Una aceptación verifica de nuevo los documentos y archivos registrados. Una devolución permite presentar una nueva conciliación y conserva la decisión previa. La bitácora conserva el actor y el cambio de estado junto con la huella del motivo. La aceptación del expediente conserva los estados propios de las revisiones documentales y del proyecto.
+
+Esta entrega cubre la API y la migración `0076`. Queda conectar la presentación y la bandeja del revisor en la guía, además de importar adjuntos en bloque, evidencias y revisiones históricas.
 
 ## Trabajo para superar la referencia funcional
 
