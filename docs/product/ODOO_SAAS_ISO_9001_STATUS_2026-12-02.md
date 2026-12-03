@@ -51,9 +51,15 @@ En la guía de migración, los responsables de proyectos de la unidad pueden des
 
 La rama `codex/document-migration-destination` añade el cotejo de filas válidas con códigos de documentos y procesos de la unidad seleccionada. Exige permisos de proyectos, procesos y documentos en esa unidad. Detecta documentos existentes y procesos activos, archivados o ausentes. Si se alcanza el límite de lectura, los códigos ausentes quedan sin verificar. Solo solicita registros autorizados por unidad y revisa la identidad y los permisos antes de mostrar el resultado. El contenido del CSV permanece en el navegador.
 
-El código documental es único en toda la compañía. Un código ausente en la unidad todavía requiere validación al crear el borrador. Siguen pendientes el mapeo confirmado, la creación idempotente del lote con procedencia, los archivos privados y la reconciliación. La demo AWS conserva la revisión indicada al principio del documento.
+El código documental es único en toda la compañía. Un código ausente en la unidad todavía requiere validación al crear el borrador. La demo AWS conserva la revisión indicada al principio del documento.
 
 [Captura en escritorio claro](reviews/2026-12-03/document-migration/destination-light.png) · [Captura en móvil oscuro de 320 px](reviews/2026-12-03/document-migration/destination-dark.png)
+
+## Alta de lotes de documentos en borrador · 3 diciembre 2026
+
+La API `POST /documents/import-batches` admite entre 1 y 50 filas para una unidad. Cada fila contiene el proceso activo de destino, código, título y tipo documental, además del identificador, revisión y proceso de origen. La operación exige permisos de gestión de proyectos, autoría documental y lectura de procesos en la unidad. Repetir el mismo identificador de lote con los mismos datos devuelve el recibo original. El autor puede consultar ese recibo en `GET /documents/import-batches/{batch_id}?unit_id=…` con los permisos vigentes.
+
+El lote crea documentos, primeras revisiones en borrador, procedencia y eventos de auditoría en una transacción. Un conflicto cancela el lote completo. El mensaje que devuelve un código ocupado tampoco identifica el documento ni la unidad que lo contiene. El alta deja los archivos pendientes de carga y las revisiones pendientes del flujo de aprobación. Para completar el recorrido del cliente faltan el mapeo y la confirmación desde la interfaz, los adjuntos históricos, la importación de evidencias y la reconciliación con el origen.
 
 ## Trabajo para superar la referencia funcional
 
