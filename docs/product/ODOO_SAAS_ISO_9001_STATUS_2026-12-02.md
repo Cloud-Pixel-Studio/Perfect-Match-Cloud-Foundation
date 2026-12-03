@@ -95,7 +95,15 @@ La guía muestra **Send for independent review** cuando el cotejo del lote coinc
 
 [Bandeja en escritorio claro](reviews/2026-12-03/migration-review/migration-review-light.png) · [Bandeja en móvil oscuro](reviews/2026-12-03/migration-review/migration-review-dark.png)
 
-Queda validar el flujo con inicio de sesión real, además de importar adjuntos en bloque, evidencias y revisiones históricas.
+Queda validar el flujo con inicio de sesión real e importar evidencias y revisiones históricas.
+
+## Carga de PDF por manifiesto
+
+El autor puede seleccionar hasta diez PDF de 20 MiB por tanda en la conciliación del recibo. Antes de enviar se comprueban tamaño, SHA-256 y correspondencia de los metadatos. Se muestran los PDF ya aceptados, faltantes, sin coincidencia o ambiguos. Cada archivo se procesa por separado mediante la carga privada, el escaneo y la cuota existentes. Cuando varios registros de origen comparten la misma huella, se puede recurrir a la selección individual del destino.
+
+Si un PDF queda sin confirmar, la tanda se detiene y conserva la selección en la pestaña. Antes de reintentar se consulta el estado registrado de cada revisión. Un archivo ya aceptado con los mismos bytes se omite y el usuario puede adjuntar los pendientes. Después de cerrar la pestaña se puede recuperar el recibo y seleccionar de nuevo los archivos. La conciliación y la revisión independiente conservan su flujo.
+
+[Carga interrumpida en escritorio claro](reviews/2026-12-03/document-bulk-pdfs/migration-bulk-pdfs-light.png) · [Carga interrumpida en móvil oscuro](reviews/2026-12-03/document-bulk-pdfs/migration-bulk-pdfs-dark.png)
 
 ## Trabajo para superar la referencia funcional
 

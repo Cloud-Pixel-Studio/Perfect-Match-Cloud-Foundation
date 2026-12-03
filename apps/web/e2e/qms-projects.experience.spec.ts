@@ -11,12 +11,15 @@ test.use({ locale: 'en-US', timezoneId: 'UTC' });
 
 const tenant='10000000-0000-4000-8000-000000000001',actor='20000000-0000-4000-8000-000000000007',unit='30000000-0000-4000-8000-000000000001',id='40000000-0000-4000-8000-000000000001';
 const reviewingActor='20000000-0000-4000-8000-000000000008';
+const importedId=(base: string,index: number)=>base.slice(0,-1)+String(index+1);
+const attachmentPath=(index: number)=>`/documents/${importedId(id,index)}/revisions/${importedId(unit,index)}/file`;
 const now='2026-11-18T12:00:00Z';
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
 async function fixture(page:Page,readOnly=false,withDestination=false,author=false){
  const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200,
   author, importWrites:[] as (DocumentImportDraft & { unit_id:string })[], importStatus:201,
   attachments:0, storedFile:null as Buffer | null, disconnectOnUpload:false, reviewer:false, revokeReview:false,
+  otherFiles:new Map<number,Buffer>(), uploadOrder:[] as number[], blockedUpload:-1,
   review:null as ReviewView | null, submits:[] as ReviewSubmission[], decisions:0, dropReviewReply:false};
  const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read',...withDestination?['documents.read']:[]];
  await page.route('**/api/identity/**',async route=>{
@@ -45,22 +48,28 @@ async function fixture(page:Page,readOnly=false,withDestination=false,author=fal
    const command=state.importWrites.at(-1);
    if(path.endsWith('/files')) {
     if(!state.author || !command || !path.endsWith(`${command.batch_id}/files`))return route.fulfill({status:404,json:{}});
-    const file=state.storedFile;
-    return ok({batch_id:command.batch_id,unit_id:unit,files:[{
-     ordinal:1,revision_id:unit,code:command.rows[0].code,title:command.rows[0].title,
-     file_state:file?'clean':'missing',can_attach:!file,sha256:file?createHash('sha256').update(file).digest('hex'):null,size:file?.length??null,
-    }]});
+    return ok({batch_id:command.batch_id,unit_id:unit,files:command.rows.map((row,index)=>{
+     const file=index===0?state.storedFile:state.otherFiles.get(index);
+     return {ordinal:index+1,revision_id:importedId(unit,index),code:row.code,title:row.title,
+      file_state:file?'clean':'missing',can_attach:!file,sha256:file?createHash('sha256').update(file).digest('hex'):null,size:file?.length??null};
+    })});
    }
    if(!state.author || !command || req.method()==='GET' && !path.endsWith(command.batch_id))return route.fulfill({status:404,json:{}});
    return route.fulfill({status:req.method()==='POST'?state.importStatus:200,json:{batch_id:command.batch_id,unit_id:unit,
     entries:command.rows.map((row,index)=>({ordinal:index+1,source_system:command.source_system,source_id:row.source_id,
-     source_revision:row.source_revision,source_process:row.source_process,document_id:id,revision_id:unit}))}});
+     source_revision:row.source_revision,source_process:row.source_process,document_id:importedId(id,index),revision_id:importedId(unit,index)}))}});
   }
-  if(path===`/documents/${id}/revisions/${unit}/file` && req.method()==='PUT') {
+  if(/^\/documents\/[^/]+\/revisions\/[^/]+\/file$/.test(path) && req.method()==='PUT') {
+   const index=state.importWrites.at(-1)?.rows.findIndex((_row,position)=>path===attachmentPath(position))??-1;
+   if(index<0)return route.fulfill({status:404,json:{}});
    state.attachments++;
+   state.uploadOrder.push(index);
    if(!state.author || !req.headers()['x-csrf-token'])return route.fulfill({status:403,json:{}});
-   if(state.storedFile)return route.fulfill({status:409,json:{}});
-   state.storedFile=req.postDataBuffer();
+   if(state.blockedUpload===index)return route.fulfill({status:503,json:{}});
+   if(index===0?state.storedFile:state.otherFiles.has(index))return route.fulfill({status:409,json:{}});
+   const content=req.postDataBuffer();
+   if(!content)return route.fulfill({status:415,json:{}});
+   if(index===0)state.storedFile=content;else state.otherFiles.set(index,content);
    if(state.disconnectOnUpload)return route.abort('connectionreset');
    return route.fulfill({status:202,json:{}});
   }
@@ -193,19 +202,19 @@ for (const view of [{ width: 320, theme: 'dark' }, { width: 1280, theme: 'light'
  });
 }
 
-async function prepareImport(page: Page) {
+async function prepareImport(page: Page, additional: string[] = []) {
  await page.goto('/#implementation-guide-heading');
  await page.getByRole('combobox', { name: 'Organizational unit', exact: true }).selectOption(unit);
  await page.getByRole('tab', { name: /^Move from another/ }).click();
  const panel = page.getByRole('region', { name: 'Check a document inventory' });
- const raw = 'source_id,document_code,title,source_revision,source_process\nIMPORT-01,LAB-NEW,DEMO Receiving procedure,B,RECEIVE';
+ const raw = ['source_id,document_code,title,source_revision,source_process','IMPORT-01,LAB-NEW,DEMO Receiving procedure,B,RECEIVE',...additional].join('\n');
  await panel.getByLabel('Document inventory CSV').setInputFiles({ name: 'inventory.csv', mimeType: 'text/csv', buffer: Buffer.from(raw) });
  await panel.getByRole('button', { name: 'Check destination unit' }).click();
  const importer = panel.getByRole('region', { name: 'Import document drafts' });
  await importer.getByLabel('Source system').fill('Synthetic Odoo export');
  await importer.getByLabel('Document type for this batch').selectOption('procedure');
  await importer.getByLabel('Destination for RECEIVE').selectOption(id);
- await importer.getByRole('button', { name: 'Review 1 draft' }).press('Enter');
+ await importer.getByRole('button', { name: /^Review \d+ drafts?$/ }).press('Enter');
  await expect(importer.getByRole('heading', { name: 'Confirm the batch' })).toBeFocused();
  return importer;
 }
@@ -299,6 +308,57 @@ for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as con
   await files.getByRole('button',{name:'Refresh file status'}).press('Enter');
   await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
   await expect(files).toHaveCount(0);
+ });
+}
+
+for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {
+ test(`bulk PDF selection resumes only missing attachments at ${view.width}px in ${view.theme}`, async ({page}, testInfo) => {
+  const state=await fixture(page,false,true,true);
+  state.disconnectOnUpload=true;
+  state.blockedUpload=1;
+  await page.setViewportSize({width:view.width,height:900});
+  await page.emulateMedia({colorScheme:view.theme});
+  const rows=['IMPORT-01,LAB-NEW,DEMO Receiving procedure,B,RECEIVE','IMPORT-02,LAB-SORT,DEMO Sorting procedure,B,RECEIVE','IMPORT-03,LAB-SEAL,DEMO Sealing procedure,B,RECEIVE'];
+  const importer=await prepareImport(page,rows.slice(1));
+  await importer.getByRole('button',{name:'Create document drafts'}).click();
+  const files=rows.map((_row,index)=>Buffer.from(`%PDF-1.7\nSynthetic attachment ${index}\n%%EOF`));
+  const csv=sourceManifestTemplate+rows.map((row,index)=>{
+   const [source,code,title,rev,process]=row.split(',');
+   return ['Synthetic Odoo export',source,rev,process,code,title,createHash('sha256').update(files[index]).digest('hex'),files[index].length].join(',');
+  }).join('\n');
+  const reconciliation=importer.getByRole('region',{name:'Reconcile with the source'});
+  await reconciliation.getByLabel('Source manifest CSV').setInputFiles({name:'manifest.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+  await reconciliation.getByText('Attach several source PDFs',{exact:true}).click();
+  const bulk=reconciliation.getByRole('region',{name:'Attach by manifest'});
+  const selected=[...files,Buffer.from('%PDF-1.7\nUNMATCHED\n%%EOF')].map((buffer,index)=>({name:`renamed-${index}.pdf`,mimeType:'application/pdf',buffer}));
+  await bulk.getByLabel('Source PDF selection').setInputFiles(selected);
+  await bulk.getByRole('button',{name:'Check selected PDFs'}).press('Enter');
+  await expect(bulk.getByRole('heading',{name:'PDF matches'})).toBeFocused();
+  await expect(bulk.getByText('0 accepted · 3 ready',{exact:true})).toBeVisible();
+  await expect(bulk.getByRole('list')).toContainText('File does not match a PDF in the manifest');
+  expect(state.attachments).toBe(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+  expect((await new AxeBuilder({page}).include('.guide-bulk-pdfs').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+  await bulk.getByRole('button',{name:'Attach matched PDFs'}).press('Enter');
+  await expect(bulk.getByRole('alert')).toContainText('Remaining files were kept');
+  await expect(bulk.getByText('1 accepted · 1 ready',{exact:true})).toBeVisible();
+  expect(state.uploadOrder).toEqual([0,1]);
+  await captureImporter(page,bulk,testInfo.outputPath(`migration-bulk-pdfs-${view.theme}.png`));
+  state.blockedUpload=-1;
+  state.disconnectOnUpload=false;
+  await bulk.getByRole('button',{name:'Check selected PDFs'}).click();
+  await expect(bulk.getByText('1 accepted · 2 ready',{exact:true})).toBeVisible();
+  await bulk.getByRole('button',{name:'Attach matched PDFs'}).click();
+  await expect(bulk.getByText('3 accepted · 0 ready',{exact:true})).toBeVisible();
+  expect(state.uploadOrder).toEqual([0,1,1,2]);
+  expect([state.storedFile,state.otherFiles.get(1),state.otherFiles.get(2)]).toEqual(files);
+  await reconciliation.getByRole('button',{name:'Compare batch'}).click();
+  await expect(reconciliation.getByRole('button',{name:'Send for independent review'})).toBeVisible();
+  state.author=false;
+  await bulk.getByRole('button',{name:'Check selected PDFs'}).click();
+  await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
+  await expect(bulk).toHaveCount(0);
+  expect(state.uploadOrder).toEqual([0,1,1,2]);
  });
 }
 
