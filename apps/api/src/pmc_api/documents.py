@@ -12,7 +12,14 @@ from typing import Annotated, BinaryIO, cast
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import or_, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -31,6 +38,14 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 DB = Annotated[Session, Depends(get_db)]
 Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+DocumentType = Annotated[
+    str, Field(pattern="^(policy|procedure|work_instruction|form|record_template|manual|other)$")
+]
+SourceName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+SourceKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+SourceRevision = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
+]
 _upload_gate = asyncio.Lock()
 _active_uploads = 0
 _max_concurrent_uploads = 4
@@ -75,10 +90,67 @@ class DocumentInput(BaseModel):
     process_id: UUID
     code: Code
     title: Title
-    document_type: str = Field(
-        pattern="^(policy|procedure|work_instruction|form|record_template|manual|other)$"
-    )
+    document_type: DocumentType
     owner_user_id: UUID | None = None
+
+
+class DocumentImportRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    process_id: UUID
+    code: Code
+    title: Title
+    document_type: DocumentType
+    source_id: SourceKey
+    source_revision: SourceRevision
+    source_process: SourceKey
+
+    @field_validator("code", "title", "source_id", "source_revision", "source_process")
+    @classmethod
+    def plain_text(cls, value: str) -> str:
+        if not value.isprintable():
+            raise ValueError("use printable single-line text")
+        return value
+
+
+class DocumentImportBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: UUID
+    unit_id: UUID
+    source_system: SourceName
+    rows: Annotated[list[DocumentImportRow], Field(min_length=1, max_length=50)]
+
+    @field_validator("source_system")
+    @classmethod
+    def plain_source(cls, value: str) -> str:
+        if not value.isprintable():
+            raise ValueError("use a printable single-line source name")
+        return value
+
+    @model_validator(mode="after")
+    def unique_rows(self) -> DocumentImportBatch:
+        if len({row.code.lower() for row in self.rows}) != len(self.rows):
+            raise ValueError("document codes must be unique within a batch")
+        if len({row.source_id for row in self.rows}) != len(self.rows):
+            raise ValueError("source record identifiers must be unique within a batch")
+        return self
+
+
+class DocumentImportEntry(BaseModel):
+    ordinal: int
+    source_system: str
+    source_id: str
+    source_revision: str
+    source_process: str
+    document_id: UUID
+    revision_id: UUID
+
+
+class DocumentImportReceipt(BaseModel):
+    batch_id: UUID
+    unit_id: UUID
+    entries: list[DocumentImportEntry]
 
 
 class RevisionInput(BaseModel):
@@ -275,6 +347,209 @@ def _rvalues(r: QMSDocumentRevision) -> dict[str, object]:
     }
 
 
+def _document_draft(body: DocumentInput, actor: OrganizationActor, now: datetime) -> QMSDocument:
+    return QMSDocument(
+        id=uuid4(),
+        tenant_id=actor.tenant_id,
+        **body.model_dump(),
+        status="draft",
+        current_revision_id=None,
+        row_version=1,
+        created_by_user_id=actor.user_id,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _revision_draft(
+    body: RevisionInput, document_id: UUID, actor: OrganizationActor, now: datetime
+) -> QMSDocumentRevision:
+    return QMSDocumentRevision(
+        id=uuid4(),
+        tenant_id=actor.tenant_id,
+        document_id=document_id,
+        **body.model_dump(exclude={"revision_date"}),
+        revision_date=body.revision_date,
+        status="draft",
+        prepared_by_user_id=actor.user_id,
+        reviewed_by_user_id=None,
+        approved_by_user_id=None,
+        effective_date=None,
+        review_date=None,
+        file_state="missing",
+        file_object_key=None,
+        file_sha256=None,
+        file_size=None,
+        file_media_type=None,
+        row_version=1,
+        created_at=now,
+    )
+
+
+def _document_import_scope(db: Session, auth: Authenticated, unit_id: UUID) -> OrganizationActor:
+    actor = actor_context(db, auth)
+    for capability in ("projects.manage", "documents.author", "processes.read"):
+        require_capability(db, capability, unit_id)
+    return actor
+
+
+_IMPORT_RECEIPT = text("""
+    SELECT ordinal,source_system,source_id,source_revision,source_process,
+           document_id,revision_id,payload_sha256
+    FROM public.qms_document_import_entries
+    WHERE tenant_id=:tenant AND unit_id=:unit AND actor_user_id=:actor AND batch_id=:batch
+    ORDER BY ordinal
+""")
+_IMPORT_ENTRY = text("""
+    INSERT INTO public.qms_document_import_entries (
+        tenant_id,unit_id,actor_user_id,batch_id,ordinal,payload_sha256,
+        source_system,source_id,source_revision,source_process,document_id,revision_id,created_at
+    ) VALUES (
+        :tenant,:unit,:actor,:batch,:ordinal,:digest,
+        :source_system,:source_id,:source_revision,:source_process,:document_id,:revision_id,:now
+    )
+""")
+
+
+@router.get("/import-batches/{batch_id}", response_model=DocumentImportReceipt)
+def get_document_import_batch(
+    batch_id: UUID, unit_id: UUID, response: Response, db: DB, auth: Authenticated
+) -> DocumentImportReceipt:
+    actor = _document_import_scope(db, auth, unit_id)
+    params = {"tenant": actor.tenant_id, "actor": actor.user_id, "unit": unit_id, "batch": batch_id}
+    rows = db.execute(_IMPORT_RECEIPT, params).mappings().all()
+    if not rows:
+        raise HTTPException(404, "import batch not found")
+    response.headers["Cache-Control"] = "private, no-store"
+    return DocumentImportReceipt(
+        batch_id=batch_id,
+        unit_id=unit_id,
+        entries=[DocumentImportEntry.model_validate(row) for row in rows],
+    )
+
+
+@router.post(
+    "/import-batches",
+    status_code=201,
+    response_model=DocumentImportReceipt,
+    responses={200: {"model": DocumentImportReceipt, "description": "Existing batch receipt"}},
+    dependencies=[Depends(require_csrf)],
+)
+def create_document_import_batch(
+    request: Request, response: Response, body: DocumentImportBatch, db: DB, auth: Authenticated
+) -> DocumentImportReceipt:
+    actor = _document_import_scope(db, auth, body.unit_id)
+    params = {
+        "tenant": actor.tenant_id,
+        "actor": actor.user_id,
+        "unit": body.unit_id,
+        "batch": body.batch_id,
+    }
+    digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    response.headers["Cache-Control"] = "private, no-store"
+    lock = f"document-import:{actor.tenant_id}:{body.unit_id}:{actor.user_id}:{body.batch_id}"
+    try:
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock, 0))"), {"lock": lock})
+        existing = db.execute(_IMPORT_RECEIPT, params).mappings().all()
+        if existing:
+            if len(existing) != len(body.rows) or any(
+                row["payload_sha256"] != digest for row in existing
+            ):
+                raise HTTPException(409, "batch identifier was already used with different data")
+            response.status_code = 200
+            return DocumentImportReceipt(
+                batch_id=body.batch_id,
+                unit_id=body.unit_id,
+                entries=[DocumentImportEntry.model_validate(row) for row in existing],
+            )
+
+        targets = {item.process_id for item in body.rows}
+        available = db.scalars(
+            select(QMSProcess.id).where(
+                QMSProcess.tenant_id == actor.tenant_id,
+                QMSProcess.unit_id == body.unit_id,
+                QMSProcess.status == "active",
+                QMSProcess.id.in_(targets),
+            )
+        ).all()
+        if set(available) != targets:
+            raise HTTPException(409, "each destination process must be active in this unit")
+
+        now = datetime.now(UTC)
+        entries: list[DocumentImportEntry] = []
+        for ordinal, item in enumerate(body.rows, 1):
+            document = _document_draft(
+                DocumentInput(
+                    unit_id=body.unit_id,
+                    process_id=item.process_id,
+                    code=item.code,
+                    title=item.title,
+                    document_type=item.document_type,
+                ),
+                actor,
+                now,
+            )
+            db.add(document)
+            db.flush()
+            revision = _revision_draft(
+                RevisionInput(revision="1", revision_date=now.date()), document.id, actor, now
+            )
+            db.add(revision)
+            db.flush()
+            entry = DocumentImportEntry(
+                ordinal=ordinal,
+                source_system=body.source_system,
+                source_id=item.source_id,
+                source_revision=item.source_revision,
+                source_process=item.source_process,
+                document_id=document.id,
+                revision_id=revision.id,
+            )
+            db.execute(
+                _IMPORT_ENTRY, {**params, **entry.model_dump(), "digest": digest, "now": now}
+            )
+            _audit(
+                db,
+                actor,
+                request.state.request_id,
+                "document.created",
+                document.id,
+                None,
+                _dvalues(document),
+            )
+            _audit(
+                db,
+                actor,
+                request.state.request_id,
+                "revision.created",
+                revision.id,
+                None,
+                _rvalues(revision),
+            )
+            entries.append(entry)
+        db.commit()
+    except DBAPIError as error:
+        db.rollback()
+        args = getattr(error.orig, "args", ())
+        detail = args[0] if args and isinstance(args[0], dict) else {}
+        code = getattr(error.orig, "sqlstate", None) or detail.get("C")
+        if code == "42501":
+            raise HTTPException(403, "import authorization changed") from error
+        if code in {"40001", "40P01"}:
+            raise HTTPException(
+                503, "import interrupted by a concurrent change; retry the same batch"
+            ) from error
+        if code in {"23503", "23505", "23514"}:
+            raise HTTPException(
+                409, "import conflicts with the destination or source provenance"
+            ) from error
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    return DocumentImportReceipt(batch_id=body.batch_id, unit_id=body.unit_id, entries=entries)
+
+
 @router.get("", response_model=list[DocumentResponse])
 def list_documents(
     db: DB,
@@ -313,18 +588,7 @@ def create_document(
     actor = actor_context(db, auth)
     require_capability(db, "documents.author", body.unit_id)
     require_capability(db, "processes.read", body.unit_id)
-    now = datetime.now(UTC)
-    row = QMSDocument(
-        id=uuid4(),
-        tenant_id=actor.tenant_id,
-        **body.model_dump(),
-        status="draft",
-        current_revision_id=None,
-        row_version=1,
-        created_by_user_id=actor.user_id,
-        created_at=now,
-        updated_at=now,
-    )
+    row = _document_draft(body, actor, datetime.now(UTC))
     db.add(row)
     try:
         db.flush()
@@ -432,27 +696,7 @@ def create_revision(
     require_capability(db, "documents.author", doc.unit_id)
     if doc.status == "obsolete":
         raise HTTPException(409, "obsolete document cannot receive revisions")
-    now = datetime.now(UTC)
-    row = QMSDocumentRevision(
-        id=uuid4(),
-        tenant_id=actor.tenant_id,
-        document_id=doc.id,
-        **body.model_dump(exclude={"revision_date"}),
-        revision_date=body.revision_date,
-        status="draft",
-        prepared_by_user_id=actor.user_id,
-        reviewed_by_user_id=None,
-        approved_by_user_id=None,
-        effective_date=None,
-        review_date=None,
-        file_state="missing",
-        file_object_key=None,
-        file_sha256=None,
-        file_size=None,
-        file_media_type=None,
-        row_version=1,
-        created_at=now,
-    )
+    row = _revision_draft(body, doc.id, actor, datetime.now(UTC))
     db.add(row)
     try:
         db.flush()

@@ -12,11 +12,12 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 from typing import Any, BinaryIO
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, text
-from test_tenant_suspension_integrity import SITE, USERS, A, B, Boundary, context
+from sqlalchemy.exc import DBAPIError
+from test_tenant_suspension_integrity import B_SITE, SITE, USERS, A, B, Boundary, context, sqlstate
 from test_tenant_suspension_integrity import boundary as boundary
 
 from pmc_api import audit_service, documents
@@ -57,6 +58,188 @@ def grant(case: Boundary, role: str, *capabilities: str) -> None:
             {"user_id": str(USERS[role]), "unit_id": str(SITE), "capability": capability},
             expected=201,
         )
+
+
+def import_payload(case: Boundary, *codes: str) -> dict[str, Any]:
+    return {
+        "batch_id": str(uuid4()),
+        "unit_id": str(SITE),
+        "source_system": "Synthetic legacy QMS",
+        "rows": [
+            {
+                "process_id": case.process,
+                "code": code,
+                "title": f"Synthetic {code}",
+                "document_type": "procedure",
+                "source_id": f"LEGACY-{code}",
+                "source_revision": "2024-REV-B",
+                "source_process": "Legacy receiving",
+            }
+            for code in codes
+        ],
+    }
+
+
+def test_document_import_replays_receipt_and_preserves_draft_provenance(boundary: Boundary) -> None:
+    case = boundary
+    grant(case, "member", "projects.manage", "documents.author")
+    body = import_payload(case, "MIG-1", "MIG-2")
+    base = "/documents/import-batches"
+    receipt = case.call("POST", base, body, role="member", expected=201)
+    assert case.call("POST", base, body, role="member") == receipt
+    path = f"{base}/{body['batch_id']}?unit_id={SITE}"
+    assert case.call("GET", path, role="member") == receipt
+    assert [item["ordinal"] for item in receipt["entries"]] == [1, 2]
+    for item in receipt["entries"]:
+        assert item["source_revision"] == "2024-REV-B"
+        revisions = case.call("GET", f"/documents/{item['document_id']}/revisions", role="member")
+        assert len(revisions) == 1 and revisions[0]["id"] == item["revision_id"]
+        assert revisions[0]["status"] == "draft" and revisions[0]["file_state"] == "missing"
+        assert revisions[0]["approved_by_user_id"] is None
+        assert revisions[0]["prepared_by_user_id"] == str(USERS["member"])
+    body["rows"][0]["title"] = "Different content"
+    case.call("POST", base, body, role="member", expected=409)
+    with case.admin.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_entries")) == 2
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM audit_events WHERE action IN ('document.created','revision.created')"
+                )
+            )
+            == 4
+        )
+
+
+def test_document_import_conflict_rolls_back_all_rows_and_audit_events(boundary: Boundary) -> None:
+    case = boundary
+    grant(case, "member", "projects.manage", "documents.author")
+    base = "/documents/import-batches"
+    case.call("POST", base, import_payload(case, "OCCUPIED"), role="member", expected=201)
+    batch = import_payload(case, "SHOULD-ROLL-BACK", "occupied")
+    case.call("POST", base, batch, role="member", expected=409)
+    case.call("GET", f"{base}/{batch['batch_id']}?unit_id={SITE}", role="member", expected=404)
+    duplicate_source = import_payload(case, "NEW-CODE")
+    duplicate_source["rows"][0]["source_id"] = "LEGACY-OCCUPIED"
+    case.call("POST", base, duplicate_source, role="member", expected=409)
+    with case.admin.connect() as db:
+        assert db.scalars(text("SELECT code FROM qms_documents")).all() == ["OCCUPIED"]
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_entries")) == 1
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM audit_events WHERE action IN ('document.created','revision.created')"
+                )
+            )
+            == 2
+        )
+
+
+def test_document_import_requires_authority_and_keeps_receipts_private(boundary: Boundary) -> None:
+    case = boundary
+    base = "/documents/import-batches"
+    body = import_payload(case, "SYNTH-PRIVATE")
+    grant(case, "member", "documents.author")
+    case.call("POST", base, body, role="member", expected=403)
+    grant(case, "member", "projects.manage")
+    foreign = {**body, "unit_id": str(B_SITE)}
+    case.call("POST", base, foreign, role="member", expected=403)
+    case.call("POST", base, body, role="member", expected=201)
+    other_actor = str(USERS["admin"])
+    grant(case, "admin", "projects.manage", "documents.author", "processes.read")
+    case.call("GET", f"{base}/{body['batch_id']}?unit_id={SITE}", role="admin", expected=404)
+    with case.runtime.connect() as db:
+        context(db, UUID(other_actor), A)
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_entries")) == 0
+        context(db, USERS["member"], B)
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_entries")) == 0
+    with pytest.raises(DBAPIError) as denied, case.runtime.begin() as db:
+        context(db, USERS["member"], A)
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_entries")) == 1
+        db.execute(text("UPDATE qms_document_import_entries SET source_id='ALTERED'"))
+    assert sqlstate(denied.value) == "42501"
+    assert (
+        case.call("GET", f"{base}/{body['batch_id']}?unit_id={SITE}", role="member")["entries"][0][
+            "source_id"
+        ]
+        == "LEGACY-SYNTH-PRIVATE"
+    )
+
+
+def test_document_import_conflict_in_hidden_unit_preserves_existing_records(
+    boundary: Boundary,
+) -> None:
+    case = boundary
+    other_unit = case.call(
+        "POST",
+        "/organization/units",
+        {"unit_type": "site", "code": "OTHER", "name": "Synthetic separate site"},
+        expected=201,
+    )["id"]
+    for capability in ("processes.read", "processes.manage", "documents.author"):
+        case.call(
+            "POST",
+            "/qms-access/grants",
+            {"user_id": str(USERS["admin"]), "unit_id": other_unit, "capability": capability},
+            expected=201,
+        )
+    other_process = case.call(
+        "POST",
+        "/processes",
+        {"unit_id": other_unit, "code": "OTHER", "name": "Synthetic separate process"},
+        role="admin",
+        expected=201,
+    )["id"]
+    case.call(
+        "POST",
+        "/documents",
+        {
+            "unit_id": other_unit,
+            "process_id": other_process,
+            "code": "OCCUPIED-OTHER",
+            "title": "Synthetic separate procedure",
+            "document_type": "procedure",
+        },
+        role="admin",
+        expected=201,
+    )
+    grant(case, "member", "projects.manage", "documents.author")
+    case.call("GET", f"/documents?unit_id={other_unit}", role="member", expected=403)
+    base = "/documents/import-batches"
+    batch = import_payload(case, "SHOULD-ROLL-BACK", "occupied-other")
+    assert case.call("POST", base, batch, role="member", expected=409) == {
+        "detail": "import conflicts with the destination or source provenance"
+    }
+    case.call("GET", f"{base}/{batch['batch_id']}?unit_id={SITE}", role="member", expected=404)
+    with case.admin.connect() as db:
+        assert db.scalars(text("SELECT code FROM qms_documents")).all() == ["OCCUPIED-OTHER"]
+        assert db.scalar(text("SELECT count(*) FROM qms_document_import_entries")) == 0
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM audit_events WHERE action IN ('document.created','revision.created')"
+                )
+            )
+            == 1
+        )
+
+
+def test_parallel_retries_write_one_import_batch(boundary: Boundary) -> None:
+    case = boundary
+    grant(case, "member", "projects.manage", "documents.author")
+    body = import_payload(case, "CONCURRENT-IMPORT")
+    barrier = Barrier(2)
+
+    def send() -> tuple[int, dict[str, Any]]:
+        barrier.wait(timeout=5)
+        response = case.clients["member"].post("/documents/import-batches", json=body)
+        return response.status_code, dict(response.json())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(send), pool.submit(send)]
+        results = [future.result(timeout=20) for future in pending]
+    assert sorted(result[0] for result in results) == [200, 201]
+    assert results[0][1] == results[1][1]
 
 
 def document(
