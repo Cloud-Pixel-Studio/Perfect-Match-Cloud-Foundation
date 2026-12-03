@@ -10,6 +10,8 @@ import { DocumentImportResponseError, isDocumentImportAccessLost, loadDocumentIm
 import { reviewLabels, reviewSubmission, submitMigrationReview, type ReviewSubmission, type ReviewView } from "../lib/document-migration-review";
 import type { ProjectContext } from "../lib/qms-projects";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { DocumentMigrationBulkPdfs } from "./document-migration-bulk-pdfs";
+import { migrationSha256 } from "../lib/document-migration-bulk-pdfs";
 
 type Props = {
   context: ProjectContext;
@@ -35,6 +37,7 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, re
   const [report, setReport] = useState<DocumentReconciliation | null>(null);
   const [reading, setReading] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<ReviewSubmission | null>(null);
   const [submitted, setSubmitted] = useState<ReviewView | null>(null);
@@ -75,8 +78,7 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, re
       if ("error" in parsed) {
         if (version === selection.current) setManifest(parsed);
       } else {
-        const fingerprint = await crypto.subtle.digest("SHA-256", bytes);
-        const sha256 = Array.from(new Uint8Array(fingerprint), byte => byte.toString(16).padStart(2, "0")).join("");
+        const sha256 = await migrationSha256(bytes);
         if (version === selection.current) setManifest({ ...parsed, sha256 });
       }
     } catch {
@@ -101,7 +103,7 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, re
   }
 
   async function compare(download = false) {
-    if (disabled || request.current || !manifest || "error" in manifest) return;
+    if (disabled || bulkBusy || request.current || !manifest || "error" in manifest) return;
     const controller = new AbortController();
     request.current = controller;
     setReport(null);
@@ -129,7 +131,7 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, re
   }
 
   async function sendForReview() {
-    if (disabled || request.current || !report || report.summary.needs_review || !manifest || "error" in manifest) return;
+    if (disabled || bulkBusy || request.current || !report || report.summary.needs_review || !manifest || "error" in manifest) return;
     const submission = pending ?? reviewSubmission(receipt.batch_id, crypto.randomUUID(), manifest);
     const controller = new AbortController();
     request.current = controller;
@@ -168,16 +170,20 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, re
     <div className="cc-actions">
       <a className="secondary-action compact-action" download="document-source-manifest.csv"
         href={`data:text/csv;charset=utf-8,${encodeURIComponent(sourceManifestTemplate)}`}>Download manifest template</a>
-      {(manifest || reading || error) && <button className="secondary-action compact-action" type="button" disabled={checking || disabled} onClick={clearManifest}>Clear manifest</button>}
+      {(manifest || reading || error) && <button className="secondary-action compact-action" type="button" disabled={bulkBusy || checking || disabled} onClick={clearManifest}>Clear manifest</button>}
     </div>
     <label htmlFor="guide-source-manifest">Source manifest CSV</label>
     <input ref={input} id="guide-source-manifest" type="file" accept=".csv,text/csv" aria-describedby="guide-manifest-help"
-      disabled={checking || disabled} onChange={chooseManifest} />
+      disabled={bulkBusy || checking || disabled} onChange={chooseManifest} />
     {reading && <p role="status">Reading the source manifest…</p>}
     {(error || manifest && "error" in manifest) && <p role="alert" className="denied-state">{error || (manifest && "error" in manifest && manifest.error)}</p>}
     {checking && <RecordWorkspaceSkeleton label="Checking the latest migration status" />}
+    {manifest && "rows" in manifest && manifest.rows.some(row => row.pdf) && <DocumentMigrationBulkPdfs key={manifest.sha256}
+      context={context} receipt={receipt} manifest={manifest} disabled={checking || disabled} readCsrf={readCsrf}
+      onBusy={active => { setBulkBusy(active); onBusy(active); }} onAccessLost={onAccessLost}
+      onFilesChanged={() => { setReport(null); setError(""); }} />}
     {manifest && "rows" in manifest && !report && <div className="cc-actions">
-      <button className="primary-action compact-action" type="button" disabled={checking || disabled} onClick={() => void compare()}>Compare batch</button>
+      <button className="primary-action compact-action" type="button" disabled={bulkBusy || checking || disabled} onClick={() => void compare()}>Compare batch</button>
     </div>}
     {report && <>
       <h6 ref={resultHeading} tabIndex={-1}>Reconciliation results</h6>
@@ -193,11 +199,11 @@ export function DocumentMigrationReconciliation({ context, receipt, disabled, re
       <p>Compared at <time dateTime={report.observed_at}>{new Date(report.observed_at).toLocaleString()}</time>. Download the report for an independent review.</p>
       {submitted && <p role="status" ref={acknowledged} tabIndex={-1}>Review recorded · {reviewLabels[submitted.status]} · <code>{submitted.id}</code></p>}
       <div className="cc-actions">
-        {!submitted && report.summary.needs_review === 0 && <button className="primary-action compact-action" type="button" disabled={disabled || checking} onClick={() => void sendForReview()}>
+        {!submitted && report.summary.needs_review === 0 && <button className="primary-action compact-action" type="button" disabled={bulkBusy || disabled || checking} onClick={() => void sendForReview()}>
           {pending ? "Retry same submission" : "Send for independent review"}
         </button>}
-        <button className="secondary-action compact-action" type="button" disabled={disabled || checking} onClick={() => void compare(true)}>Download reconciliation report</button>
-        <button className="secondary-action compact-action" type="button" disabled={disabled || checking} onClick={() => void compare()}>Refresh comparison</button>
+        <button className="secondary-action compact-action" type="button" disabled={bulkBusy || disabled || checking} onClick={() => void compare(true)}>Download reconciliation report</button>
+        <button className="secondary-action compact-action" type="button" disabled={bulkBusy || disabled || checking} onClick={() => void compare()}>Refresh comparison</button>
       </div>
       {!submitted && report.summary.needs_review === 0 && <p>Sending saves the matched record details and manifest fingerprint for the reviewer.</p>}
     </>}

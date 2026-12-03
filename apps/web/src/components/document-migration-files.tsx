@@ -7,6 +7,7 @@ import {
 } from "../lib/guided-journey-data";
 import type { ProjectContext } from "../lib/qms-projects";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
+import { migrationSha256 } from "../lib/document-migration-bulk-pdfs";
 
 type Props = {
   context: ProjectContext;
@@ -64,8 +65,7 @@ export function DocumentMigrationFiles({ context, receipt, disabled, readCsrf, o
       let failure: unknown;
       if (attachment) {
         try {
-          const fingerprint = await crypto.subtle.digest("SHA-256", await attachment.file.arrayBuffer());
-          digest = Array.from(new Uint8Array(fingerprint), byte => byte.toString(16).padStart(2, "0")).join("");
+          digest = await migrationSha256(await attachment.file.arrayBuffer());
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
           await attachDocumentImportPdf(context, attachment.entry, attachment.file, readCsrf(), signal);
         } catch (cause) {
