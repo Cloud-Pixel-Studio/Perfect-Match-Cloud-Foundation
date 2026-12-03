@@ -11,6 +11,7 @@ import { QualityObjectives } from "./quality-objectives";
 import { ManagementReviews } from "./management-reviews";
 import { WorkspaceHeader } from "./workspace-register";
 import { DocumentMigrationPreflight } from "./document-migration-preflight";
+import { DocumentMigrationReviewRegister } from "./document-migration-review-register";
 import type { ProjectDetail, ProjectMember, ProjectStep } from "../lib/qms-projects";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 
@@ -73,7 +74,8 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const [objectiveEditing, setObjectiveEditing] = useState(false);
   const [managementEditing, setManagementEditing] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
-  const editingProject = projectEditing || stepEditing || contextEditing || objectiveEditing || managementEditing || importBusy;
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const editingProject = projectEditing || stepEditing || contextEditing || objectiveEditing || managementEditing || importBusy || reviewBusy;
   useEffect(()=>{onDraftChange?.(editingProject);return()=>onDraftChange?.(false);},[editingProject,onDraftChange]);
   const [projectCanManage, setProjectCanManage] = useState(false);
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
@@ -114,6 +116,7 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
   const showRegisters = Boolean(unit && !accessError);
   const canCheckMigrationDestination = snapshot?.unitId === unitId && snapshot.canCheckMigrationDestination;
   const canImportDocuments = snapshot?.unitId === unitId && snapshot.canImportDocuments;
+  const canReviewDocumentImports = snapshot?.unitId === unitId && snapshot.canReviewDocumentImports;
 
   useLayoutEffect(() => {
     if (stepFocusPending.current) {
@@ -277,7 +280,9 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
     </> : <button className="secondary-action compact-action" onClick={reloadAccess} type="button">Reload access</button>}</div></div>}
 
     {unit && !accessError && <QMSProjectPlanner key={JSON.stringify([tenantId,userId,unitId])} context={projectContext} project={project} onChange={changeProject} onAccessLost={invalidateAccess} onManageChange={setProjectCanManage} onMembersChange={setProjectMembers} onEditingChange={setProjectEditing} locked={stepEditing || contextEditing || objectiveEditing || managementEditing} journeyId={journey.id} />}
-    {editingProject && <p className="guide-inline-note" role="status">Save or cancel your draft before changing unit, project or step.</p>}
+    {editingProject && <p className="guide-inline-note" role="status">{importBusy || reviewBusy
+      ? "Checking the migration request. Wait before changing unit, project or step."
+      : "Save or cancel your draft before changing unit, project or step."}</p>}
     {!project && <>
       <div className="guide-case-heading"><h3>Choose a journey</h3></div>
       <div className="guide-cases" role="tablist" aria-label="QMS journeys">{journeys.map((item, index) => {
@@ -332,6 +337,10 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
             <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}:${canCheckMigrationDestination}:${canImportDocuments}`} context={projectContext}
               canCheckDestination={canCheckMigrationDestination} canImportDocuments={canImportDocuments}
               destinationLabel={`${unit.code} · ${unit.name}`} onImportBusy={setImportBusy} />}
+          {journey.id === "migrate" && step.id === "source-inventory" && unit && !accessError && (canImportDocuments || canReviewDocumentImports) &&
+            <DocumentMigrationReviewRegister key={`${unitId}:${canReviewDocumentImports}`} context={projectContext}
+              canReview={canReviewDocumentImports} canReadFiles={snapshot?.canReadImportFiles === true}
+              disabled={importBusy} onBusy={setReviewBusy} onAccessLost={invalidateAccess} />}
 
           {project && <ProjectStepPlan context={projectContext} project={project} canManage={projectCanManage && !projectEditing && !objectiveEditing && !managementEditing} onChange={updateProject} onAccessLost={invalidateAccess} stepKey={step.id} members={projectMembers} onEditingChange={setStepEditing} />}
           <section className="guide-observation" aria-labelledby="guide-observation-heading" aria-busy={snapshotLoading && observation.kind !== "feature_pending"}>

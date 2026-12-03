@@ -113,7 +113,7 @@ export function DocumentMigrationImport({ context, destinationLabel, rows, proce
         disabled={busy || receiptBusy === "reconciliation"} readCsrf={csrf}
         onBusy={active => { setReceiptBusy(active ? "files" : null); onBusy(active); }} onAccessLost={onAccessLost} />
       <DocumentMigrationReconciliation key={`reconciliation:${receipt.batch_id}`} context={context} receipt={receipt}
-        disabled={busy || receiptBusy === "files"}
+        disabled={busy || receiptBusy === "files"} readCsrf={csrf}
         onBusy={active => { setReceiptBusy(active ? "reconciliation" : null); onBusy(active); }} onAccessLost={onAccessLost} />
     </div> : draft ? <div className="cc-form">
       <h6 ref={stage} tabIndex={-1}>Confirm the batch</h6>

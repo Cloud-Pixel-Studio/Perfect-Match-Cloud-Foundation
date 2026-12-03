@@ -3,26 +3,31 @@ import { expect,test,type Locator,type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { journeys } from '../src/lib/guided-journeys';
 import type { DocumentImportDraft } from '../src/lib/guided-journey-data';
+import type { ReviewDecision, ReviewSubmission, ReviewView } from '../src/lib/document-migration-review';
 import { sourceManifestTemplate } from '../src/lib/document-migration-reconciliation';
 import type { ProjectDetail } from '../src/lib/qms-projects';
 
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
 
 const tenant='10000000-0000-4000-8000-000000000001',actor='20000000-0000-4000-8000-000000000007',unit='30000000-0000-4000-8000-000000000001',id='40000000-0000-4000-8000-000000000001';
+const reviewingActor='20000000-0000-4000-8000-000000000008';
 const now='2026-11-18T12:00:00Z';
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
 async function fixture(page:Page,readOnly=false,withDestination=false,author=false){
  const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200,
   author, importWrites:[] as (DocumentImportDraft & { unit_id:string })[], importStatus:201,
-  attachments:0, storedFile:null as Buffer | null, disconnectOnUpload:false};
+  attachments:0, storedFile:null as Buffer | null, disconnectOnUpload:false, reviewer:false, revokeReview:false,
+  review:null as ReviewView | null, submits:[] as ReviewSubmission[], decisions:0, dropReviewReply:false};
  const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read',...withDestination?['documents.read']:[]];
  await page.route('**/api/identity/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/identity','');
+  const currentActor=state.reviewer?reviewingActor:actor;
+  const currentCaps=state.reviewer?['projects.read','documents.read',...state.revokeReview?[]:['documents.review']]:caps;
   const ok=(json:unknown,headers?:Record<string,string>)=>route.fulfill({json,headers});
-  if(path==='/auth/me')return ok({id:actor,current_tenant_id:tenant,display_name:'Synthetic project coordinator',email:null},{'Set-Cookie':'pm_csrf='+('x'.repeat(40))+'; Path=/; SameSite=Lax'});
+  if(path==='/auth/me')return ok({id:currentActor,current_tenant_id:tenant,display_name:'Synthetic project coordinator',email:null},{'Set-Cookie':'pm_csrf='+('x'.repeat(40))+'; Path=/; SameSite=Lax'});
   if(path==='/auth/tenants')return ok([{id:tenant,name:'DEMO Project Company',slug:'demo-project',role:'owner'}]);
-  if(path==='/qms-access/active-capabilities')return ok({capabilities:caps});
-  if(path==='/qms-access/effective')return ok({unit_id:unit,capabilities:[...caps,...state.author?['documents.author']:[]]});
+  if(path==='/qms-access/active-capabilities')return ok({capabilities:currentCaps});
+  if(path==='/qms-access/effective')return ok({unit_id:unit,capabilities:[...currentCaps,...state.author&&!state.reviewer?['documents.author']:[]]});
   if(path==='/organization/units')return ok([{id:unit,tenant_id:tenant,code:'LAB',name:'Synthetic laboratory',unit_type:'site',status:'active'}],{'X-Tenant-ID':tenant});
   if(path.startsWith('/organization/units/'))return ok({id:unit,tenant_id:tenant,status:'active',code:'LAB',name:'Synthetic laboratory',unit_type:'site'});
   if(path==='/organization/members')return ok([{id:actor,display_name:'Synthetic coordinator',role:'owner'}],{'X-Tenant-ID':tenant});
@@ -58,6 +63,28 @@ async function fixture(page:Page,readOnly=false,withDestination=false,author=fal
    state.storedFile=req.postDataBuffer();
    if(state.disconnectOnUpload)return route.abort('connectionreset');
    return route.fulfill({status:202,json:{}});
+  }
+  if(path.startsWith('/documents/import-reviews')) {
+   const headers={'X-Tenant-ID':tenant};
+   if(path==='/documents/import-reviews' && req.method()==='POST' && state.author && !state.reviewer) {
+    const submission=req.postDataJSON() as ReviewSubmission & {unit_id:string};
+    state.submits.push(submission);
+    if(state.review)return route.fulfill({status:200,headers,json:state.review});
+    state.review={id:submission.id,unit_id:submission.unit_id,author_user_id:actor,batch_id:submission.batch_id,manifest_sha256:submission.manifest_sha256,
+     submitted_at:now,status:'submitted',reviewer_user_id:null,decided_at:null,reason:null,can_decide:false,
+     entries:submission.entries.map(entry=>({...entry,document_id:id,revision_id:unit}))};
+    if(state.dropReviewReply)return route.abort('connectionreset');
+    return route.fulfill({status:201,headers,json:state.review});
+   }
+   if(path==='/documents/import-reviews')return ok({items:state.review?[state.review]:[],has_more:false,can_review:state.reviewer},headers);
+   if(!state.review || !path.includes(state.review.id))return route.fulfill({status:404,json:{}});
+   if(path.endsWith('/decision') && state.reviewer && !state.revokeReview) {
+    state.decisions++;
+    const decision=req.postDataJSON() as ReviewDecision;
+    state.review={...state.review,...decision,reviewer_user_id:currentActor,decided_at:now};
+    if(state.dropReviewReply)return route.abort('connectionreset');
+   }
+   return ok({...state.review,can_decide:state.reviewer&&state.review.status==='submitted'},headers);
   }
   if(!path.startsWith('/qms-projects'))return route.fulfill({status:404,json:{}});
   if(req.method()==='GET'){
@@ -323,6 +350,61 @@ for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as con
   await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
   await expect(panel).toHaveCount(0);
   expect(downloads).toBe(1);
+ });
+}
+
+for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {
+ test(`migration review survives lost responses with separate actors at ${view.width}px in ${view.theme}`, async ({page}, testInfo) => {
+  const state=await fixture(page,false,true,true);
+  await page.setViewportSize({width:view.width,height:900});
+  await page.emulateMedia({colorScheme:view.theme});
+  const importer=await prepareImport(page);
+  await importer.getByRole('button',{name:'Create document drafts'}).click();
+  const reconciliation=importer.getByRole('region',{name:'Reconcile with the source'});
+  const csv=sourceManifestTemplate+'Synthetic Odoo export,IMPORT-01,B,RECEIVE,LAB-NEW,DEMO Receiving procedure,,';
+  await reconciliation.getByLabel('Source manifest CSV').setInputFiles({name:'manifest.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+  await reconciliation.getByRole('button',{name:'Compare batch'}).click();
+  state.dropReviewReply=true;
+  await reconciliation.getByRole('button',{name:'Send for independent review'}).press('Enter');
+  await expect(reconciliation.getByRole('alert')).toContainText('The submission could not be confirmed');
+  await reconciliation.getByRole('button',{name:'Retry same submission'}).click();
+  await expect(reconciliation.getByText(/Review recorded · Awaiting review/)).toBeVisible();
+  expect(state.submits).toHaveLength(2);
+  expect(state.submits[0]).toEqual(state.submits[1]);
+  const own=page.getByRole('region',{name:'My migration reviews'});
+  await own.getByRole('button',{name:'Load reviews'}).click();
+  await own.getByRole('button',{name:/Awaiting review/}).click();
+  await expect(own.getByRole('heading',{name:/Review batch/})).toBeFocused();
+  await expect(own.getByRole('button',{name:'Record decision'})).toHaveCount(0);
+  state.reviewer=true;
+  await page.reload();
+  await page.getByRole('combobox',{name:'Organizational unit',exact:true}).selectOption(unit);
+  await page.getByRole('tab',{name:/^Move from another/}).click();
+  await expect(page.getByRole('region',{name:'Check a document inventory'})).toHaveCount(0);
+  const inbox=page.getByRole('region',{name:'Migration review queue'});
+  await inbox.getByRole('button',{name:'Load reviews'}).press('Enter');
+  const row=inbox.getByRole('button',{name:/Awaiting review/});
+  await row.press('Enter');
+  await inbox.getByRole('combobox',{name:'Decision',exact:true}).selectOption('accepted');
+  await inbox.getByRole('textbox',{name:'Reason',exact:true}).fill('Independent comparison of the synthetic source records');
+  await inbox.getByRole('button',{name:'Back to reviews'}).click();
+  await expect(row).toBeFocused();
+  await row.press('Enter');
+  await expect(inbox.getByRole('textbox',{name:'Reason',exact:true})).toHaveValue('Independent comparison of the synthetic source records');
+  await inbox.getByText('1 compared record',{exact:true}).click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+  expect((await new AxeBuilder({page}).include('.guide-review-register').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+  await captureImporter(page,inbox,testInfo.outputPath(`migration-review-${view.theme}.png`));
+  await inbox.getByRole('button',{name:'Record decision'}).press('Enter');
+  await expect(inbox.getByRole('status')).toHaveText('Decision confirmed from the saved review.');
+  expect(state.decisions).toBe(1);
+  expect(state.review?.reviewer_user_id).toBe(reviewingActor);
+  await expect(inbox.getByText('Accepted',{exact:true})).toBeVisible();
+  await inbox.getByRole('button',{name:'Back to reviews'}).click();
+  await expect(inbox.getByRole('button',{name:/^Accepted/})).toBeFocused();
+  state.revokeReview=true;
+  await inbox.getByRole('button',{name:'Refresh reviews'}).click();
+  await expect(inbox).toHaveCount(0);
  });
 }
 

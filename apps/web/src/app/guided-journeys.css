@@ -87,6 +87,13 @@
 .guide-import-files, .guide-import-reconciliation { min-width: 0; border-top: 1px solid var(--pm-border); padding-top: var(--pm-space-4); }
 .guide-import-reconciliation h6[tabindex] { scroll-margin-block-start: 11rem; }
 .guide-import .guide-import-file-detail { margin: 0; }
+.guide-review-register { margin-top: var(--pm-space-5); }
+.guide-review-register h6[tabindex] { scroll-margin-block-start: 11rem; }
+.guide-review-register ul { margin: 0; padding-inline-start: var(--pm-space-5); }
+.guide-review-register li + li { margin-top: var(--pm-space-2); }
+.guide-review-register li small { display: block; color: var(--pm-text-muted); }
+.guide-review-register li button { text-align: start; }
+.guide-review-register textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; }
 .guide-observation { margin-top: var(--pm-space-6); padding-top: var(--pm-space-5); border-top: 1px solid var(--pm-border); }
 .guide-observation-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pm-space-2); }
 .guide-observation-heading h5 { margin: 0; }
