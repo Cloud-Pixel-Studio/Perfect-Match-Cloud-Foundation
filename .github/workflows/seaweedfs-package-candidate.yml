@@ -67,6 +67,9 @@ jobs:
           secret_key=$(openssl rand -hex 32)
           export access_key secret_key
           jq -n '{identities: [{name: "synthetic-ci", credentials: [{accessKey: env.access_key, secretKey: env.secret_key}], actions: ["Admin", "Read", "List", "Write"]}]}' > "$scratch/identity.json"
+          # The vendor entrypoint drops to the seaweed user. The shell's private
+          # directory protects the file on the runner, and only the file is mounted.
+          chmod 0644 "$scratch/identity.json"
           container=$(docker run -d --hostname seaweedfs --publish 127.0.0.1::8333 \
             --mount "type=bind,src=$scratch/identity.json,dst=/etc/seaweedfs/s3.json,readonly" \
             "$CANDIDATE_IMAGE" server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 \
@@ -81,7 +84,11 @@ jobs:
           }
           for attempt in $(seq 1 40); do
             if signed_request "$endpoint/" --output /dev/null 2>/dev/null; then break; fi
-            if [[ "$attempt" == 40 ]]; then echo '::error::Synthetic SeaweedFS did not become ready'; exit 1; fi
+            if [[ "$attempt" == 40 ]]; then
+              docker inspect "$container" --format 'Synthetic SeaweedFS state: {{.State.Status}}, exit: {{.State.ExitCode}}'
+              echo '::error::Synthetic SeaweedFS did not accept a signed readiness request'
+              exit 1
+            fi
             sleep 1
           done
           printf 'Perfect Match QMS synthetic private storage check\n' > "$scratch/source.txt"
