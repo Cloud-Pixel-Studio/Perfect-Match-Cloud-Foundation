@@ -3,6 +3,7 @@ import { expect,test,type Locator,type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { journeys } from '../src/lib/guided-journeys';
 import type { DocumentImportDraft } from '../src/lib/guided-journey-data';
+import { sourceManifestTemplate } from '../src/lib/document-migration-reconciliation';
 import type { ProjectDetail } from '../src/lib/qms-projects';
 
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
@@ -271,6 +272,57 @@ for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as con
   await files.getByRole('button',{name:'Refresh file status'}).press('Enter');
   await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
   await expect(files).toHaveCount(0);
+ });
+}
+
+for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {
+ test(`batch reconciliation keeps the manifest local and exports current results in ${view.theme} at ${view.width}px`, async ({page}, testInfo) => {
+  const state=await fixture(page,false,true,true);
+  const requests: string[]=[];
+  let downloads=0;
+  page.on('request',req=>requests.push(req.url()+(req.postData()??'')));
+  page.on('download',()=>downloads++);
+  await page.setViewportSize({width:view.width,height:900});
+  await page.emulateMedia({colorScheme:view.theme});
+  const importer=await prepareImport(page);
+  await importer.getByRole('button',{name:'Create document drafts'}).click();
+  const panel=importer.getByRole('region',{name:'Reconcile with the source'});
+  const pdf=Buffer.from('%PDF-1.7\nSynthetic Receiving handbook\n%%EOF');
+  const hash=createHash('sha256').update(pdf).digest('hex');
+  const csv=sourceManifestTemplate+`Synthetic Odoo export,IMPORT-01,B,RECEIVE,LAB-NEW,DEMO Receiving procedure,${hash},${pdf.length}\nSynthetic Odoo export,LOCAL-MANIFEST-ONLY,C,PACK,LAB-SKIPPED,Private source title,,`;
+  await panel.getByLabel('Source manifest CSV').setInputFiles({name:'bad.csv',mimeType:'text/csv',buffer:Buffer.from('invalid,headers')});
+  await expect(panel.getByRole('alert')).toContainText('Use all eight columns');
+  await panel.getByLabel('Source manifest CSV').setInputFiles({name:'manifest.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+  await panel.getByRole('button',{name:'Compare batch'}).press('Enter');
+  await expect(panel.getByRole('heading',{name:'Reconciliation results'})).toBeFocused();
+  await expect(panel.getByRole('status')).toHaveText('0 records match · 2 need review');
+  await expect(panel.getByRole('list',{name:'Reconciliation differences'})).toContainText('Expected PDF is missing');
+  await expect(panel.getByRole('list',{name:'Reconciliation differences'})).toContainText('Source record missing from the batch');
+  expect((await new AxeBuilder({page}).include('.guide-import-reconciliation').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await captureImporter(page,panel,testInfo.outputPath(`import-reconciliation-${view.theme}.png`));
+  state.storedFile=pdf;
+  const pending=page.waitForEvent('download');
+  await panel.getByRole('button',{name:'Download reconciliation report'}).press('Enter');
+  const download=await pending;
+  expect(download.suggestedFilename()).toBe(`document-reconciliation-${state.importWrites[0].batch_id}.json`);
+  const stream=await download.createReadStream();
+  const chunks=[];
+  for await(const chunk of stream) chunks.push(Buffer.from(chunk));
+  const result=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(result).toMatchObject({tenant_id:tenant, unit_id:unit, compared_by_user_id:actor,
+   source_manifest_sha256:createHash('sha256').update(csv).digest('hex'),
+   summary:{source:2,imported:1,matched:1,needs_review:1},
+   rows:[{source_id:'IMPORT-01',findings:[]},{source_id:'LOCAL-MANIFEST-ONLY',findings:['missing_from_batch']}]});
+  expect(state.importWrites).toHaveLength(1);
+  expect(state.attachments).toBe(0);
+  expect(state.writeCount).toBe(0);
+  expect(requests.some(value=>value.includes('LOCAL-MANIFEST-ONLY'))).toBe(false);
+  state.author=false;
+  await panel.getByRole('button',{name:'Download reconciliation report'}).click();
+  await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  expect(downloads).toBe(1);
  });
 }
 

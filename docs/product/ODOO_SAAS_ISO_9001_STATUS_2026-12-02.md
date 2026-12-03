@@ -73,9 +73,17 @@ Capturas con datos sintéticos y API simulada. [Confirmación en escritorio](rev
 
 Desde un recibo, su autor puede consultar qué revisiones tienen un PDF faltante, aceptado, en cuarentena o rechazado. El usuario elige un registro de origen y confirma un PDF de hasta 20 MiB para la primera revisión en borrador. Se reutilizan el escaneo, la cuota, el almacenamiento privado y la bitácora de Documentos. Una revisión que ya contiene un archivo conserva ese contenido. El borrador continúa por el flujo documental de revisión y aprobación.
 
-Después del envío, incluso si se pierde la respuesta, la guía comprueba el tamaño y el SHA-256 del PDF registrado en la revisión. Si tiene huella distinta, conserva el archivo existente y muestra el conflicto. El recibo original sigue siendo inmutable y la consulta del estado exige al autor y los permisos vigentes. Falta cargar adjuntos en bloque, importar evidencias y versiones históricas y reconciliar el resultado contra un manifiesto de origen que un revisor pueda aceptar.
+Después del envío, incluso si se pierde la respuesta, la guía comprueba el tamaño y el SHA-256 del PDF registrado en la revisión. Si tiene huella distinta, conserva el archivo existente y muestra el conflicto. El recibo original sigue siendo inmutable y la consulta del estado exige al autor y los permisos vigentes.
 
 [Archivo seleccionado en escritorio](reviews/2026-12-03/document-import-files/import-file-review-light.png) · [PDF aceptado en móvil oscuro](reviews/2026-12-03/document-import-files/import-file-accepted-dark.png)
+
+## Cotejo contra el manifiesto de origen · 3 diciembre 2026
+
+Desde el recibo, el autor puede descargar una plantilla y comparar hasta 50 filas de una exportación adaptada a sus ocho columnas. Se cotejan el sistema, identificador, revisión y proceso de origen, el código y título documental, y el tamaño y SHA-256 de los PDF de destino. Se identifican registros ausentes en ambos sentidos, diferencias de metadatos, archivos faltantes o inesperados, archivos distintos y resultados de escaneo que requieren atención.
+
+El CSV permanece en el navegador. Cada comparación y descarga vuelven a comprobar el acceso a la unidad y el estado de las revisiones. La descarga JSON incluye fecha, unidad, lote, responsable del cotejo, huella del manifiesto y resultados por registro para revisión independiente. El cotejo lee el tamaño y hash registrados durante la carga privada y conserva el estado del proyecto y la aprobación documental. Siguen pendientes la aceptación formal en el sistema, la carga masiva de adjuntos y la importación de evidencias y revisiones históricas.
+
+[Resultado en escritorio claro](reviews/2026-12-03/document-reconciliation/import-reconciliation-light.png) · [Resultado en móvil oscuro](reviews/2026-12-03/document-reconciliation/import-reconciliation-dark.png)
 
 ## Trabajo para superar la referencia funcional
 

@@ -45,7 +45,7 @@ export type InventoryResult =
 
 export const inventoryTemplate = `${fields.map(({ key }) => key).join(",")}\r\n`;
 
-function readRecords(text: string): CsvRecord[] | { error: string } {
+export function readCsvRecords(text: string, maximumDataRows: number): CsvRecord[] | { error: string } {
   const records: CsvRecord[] = [];
   let record = 1;
   let value = "";
@@ -63,7 +63,7 @@ function readRecords(text: string): CsvRecord[] | { error: string } {
     if (cells.length !== 1 || cells[0].trim()) records.push({ number: record, cells });
     cells = [];
     record += 1;
-    return records.length <= rowLimit + 1;
+    return records.length <= maximumDataRows + 1;
   }
 
   for (let index = 0; index < text.length; index += 1) {
@@ -78,7 +78,7 @@ function readRecords(text: string): CsvRecord[] | { error: string } {
     }
     if (character === ",") finishCell();
     else if (character === "\n" || character === "\r") {
-      if (!finishRecord()) return { error: `Use up to ${rowLimit} document rows per file.` };
+      if (!finishRecord()) return { error: `Use up to ${maximumDataRows} document rows per file.` };
       if (character === "\r" && text[index + 1] === "\n") index += 1;
     } else if (character === '"' && quoting === "plain" && value === "") quoting = "quoted";
     else if (quoting === "closed" || character === '"') {
@@ -87,7 +87,7 @@ function readRecords(text: string): CsvRecord[] | { error: string } {
   }
 
   if (quoting === "quoted") return { error: `Close the quoted field in record ${record}.` };
-  if (!finishRecord()) return { error: `Use up to ${rowLimit} document rows per file.` };
+  if (!finishRecord()) return { error: `Use up to ${maximumDataRows} document rows per file.` };
   return records;
 }
 
@@ -95,7 +95,7 @@ export function reviewDocumentInventory(csv: string): InventoryResult {
   if (new TextEncoder().encode(csv).length > inventoryByteLimit) {
     return { error: "Choose a CSV file of 256 KB or less." };
   }
-  const records = readRecords(csv.replace(/^\uFEFF/, ""));
+  const records = readCsvRecords(csv.replace(/^\uFEFF/, ""), rowLimit);
   if (!Array.isArray(records)) return records;
   const [heading, ...rows] = records;
   const columns = heading?.cells.map(cell => cell.trim().toLowerCase()) ?? [];
