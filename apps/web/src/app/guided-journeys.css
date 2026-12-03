@@ -76,6 +76,14 @@
 .guide-inventory ul { margin: 0; padding-inline-start: var(--pm-space-5); overflow-wrap: anywhere; }
 .guide-inventory li + li { margin-top: var(--pm-space-2); }
 .guide-inventory li small { display: block; color: var(--pm-text-muted); }
+.guide-import { min-width: 0; border-top: 1px solid var(--pm-border); padding-top: var(--pm-space-4); overflow-wrap: anywhere; }
+.guide-import h6 { margin: 0; font-size: var(--pm-text-sm); }
+.guide-import p { margin: 0; }
+.guide-import label { display: grid; gap: var(--pm-space-2); min-width: 0; }
+.guide-import select { width: 100%; min-width: 0; }
+.guide-import summary { cursor: pointer; }
+.guide-import-lookup { margin-top: var(--pm-space-4); }
+.guide-import-lookup form { margin-top: var(--pm-space-3); }
 .guide-observation { margin-top: var(--pm-space-6); padding-top: var(--pm-space-5); border-top: 1px solid var(--pm-border); }
 .guide-observation-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pm-space-2); }
 .guide-observation-heading h5 { margin: 0; }

@@ -12,7 +12,7 @@ const fields = [
 ] as const;
 
 type InventoryField = (typeof fields)[number]["key"];
-type InventoryRow = Record<InventoryField, string> & { number: number };
+export type InventoryRow = Record<InventoryField, string> & { number: number };
 type ProcessMatch = "active" | "archived" | "ambiguous" | "missing" | "unchecked";
 type DocumentMatch = "existing" | "no_unit_match" | "unchecked";
 

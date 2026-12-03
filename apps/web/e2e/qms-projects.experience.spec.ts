@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect,test,type Page } from '@playwright/test';
+import { expect,test,type Locator,type Page } from '@playwright/test';
 import { journeys } from '../src/lib/guided-journeys';
+import type { DocumentImportDraft } from '../src/lib/guided-journey-data';
 import type { ProjectDetail } from '../src/lib/qms-projects';
 
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
@@ -8,8 +9,9 @@ test.use({ locale: 'en-US', timezoneId: 'UTC' });
 const tenant='10000000-0000-4000-8000-000000000001',actor='20000000-0000-4000-8000-000000000007',unit='30000000-0000-4000-8000-000000000001',id='40000000-0000-4000-8000-000000000001';
 const now='2026-11-18T12:00:00Z';
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
-async function fixture(page:Page,readOnly=false,withDestination=false){
- const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200};
+async function fixture(page:Page,readOnly=false,withDestination=false,author=false){
+ const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200,
+  author, importWrites:[] as (DocumentImportDraft & { unit_id:string })[], importStatus:201};
  const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read',...withDestination?['documents.read']:[]];
  await page.route('**/api/identity/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/identity','');
@@ -17,7 +19,7 @@ async function fixture(page:Page,readOnly=false,withDestination=false){
   if(path==='/auth/me')return ok({id:actor,current_tenant_id:tenant,display_name:'Synthetic project coordinator',email:null},{'Set-Cookie':'pm_csrf='+('x'.repeat(40))+'; Path=/; SameSite=Lax'});
   if(path==='/auth/tenants')return ok([{id:tenant,name:'DEMO Project Company',slug:'demo-project',role:'owner'}]);
   if(path==='/qms-access/active-capabilities')return ok({capabilities:caps});
-  if(path==='/qms-access/effective')return ok({unit_id:unit,capabilities:caps});
+  if(path==='/qms-access/effective')return ok({unit_id:unit,capabilities:[...caps,...state.author?['documents.author']:[]]});
   if(path==='/organization/units')return ok([{id:unit,tenant_id:tenant,code:'LAB',name:'Synthetic laboratory',unit_type:'site',status:'active'}],{'X-Tenant-ID':tenant});
   if(path.startsWith('/organization/units/'))return ok({id:unit,tenant_id:tenant,status:'active',code:'LAB',name:'Synthetic laboratory',unit_type:'site'});
   if(path==='/organization/members')return ok([{id:actor,display_name:'Synthetic coordinator',role:'owner'}],{'X-Tenant-ID':tenant});
@@ -26,6 +28,17 @@ async function fixture(page:Page,readOnly=false,withDestination=false){
   if(path==='/documents' && withDestination) {
    if(url.searchParams.get('limit')==='100' && state.destinationStatus!==200)return route.fulfill({status:state.destinationStatus,json:{}});
    return ok([{id,tenant_id:tenant,unit_id:unit,code:'LAB-1',title:'Existing',status:'obsolete',current_revision_id:null}]);
+  }
+  if(path.startsWith('/documents/import-batches')) {
+   if(req.method()==='POST') {
+    state.importWrites.push(req.postDataJSON());
+    if(state.importStatus>=400)return route.fulfill({status:state.importStatus,json:{}});
+   }
+   const command=state.importWrites.at(-1);
+   if(!state.author || !command || req.method()==='GET' && !path.endsWith(command.batch_id))return route.fulfill({status:404,json:{}});
+   return route.fulfill({status:req.method()==='POST'?state.importStatus:200,json:{batch_id:command.batch_id,unit_id:unit,
+    entries:command.rows.map((row,index)=>({ordinal:index+1,source_system:command.source_system,source_id:row.source_id,
+     source_revision:row.source_revision,source_process:row.source_process,document_id:id,revision_id:unit}))}});
   }
   if(!path.startsWith('/qms-projects'))return route.fulfill({status:404,json:{}});
   if(req.method()==='GET'){
@@ -133,6 +146,83 @@ for (const view of [{ width: 320, theme: 'dark' }, { width: 1280, theme: 'light'
   expect(sent.some(request => request.includes('DEMO Packing checklist') || request.includes('DEMO%20Packing%20checklist'))).toBe(false);
  });
 }
+
+async function prepareImport(page: Page) {
+ await page.goto('/#implementation-guide-heading');
+ await page.getByRole('combobox', { name: 'Organizational unit', exact: true }).selectOption(unit);
+ await page.getByRole('tab', { name: /^Move from another/ }).click();
+ const panel = page.getByRole('region', { name: 'Check a document inventory' });
+ const raw = 'source_id,document_code,title,source_revision,source_process\nIMPORT-01,LAB-NEW,DEMO Receiving procedure,B,RECEIVE';
+ await panel.getByLabel('Document inventory CSV').setInputFiles({ name: 'inventory.csv', mimeType: 'text/csv', buffer: Buffer.from(raw) });
+ await panel.getByRole('button', { name: 'Check destination unit' }).click();
+ const importer = panel.getByRole('region', { name: 'Import document drafts' });
+ await importer.getByLabel('Source system').fill('Synthetic Odoo export');
+ await importer.getByLabel('Document type for this batch').selectOption('procedure');
+ await importer.getByLabel('Destination for RECEIVE').selectOption(id);
+ await importer.getByRole('button', { name: 'Review 1 draft' }).press('Enter');
+ await expect(importer.getByRole('heading', { name: 'Confirm the batch' })).toBeFocused();
+ return importer;
+}
+
+async function captureImporter(page: Page, importer: Locator, path: string) {
+ const chrome=page.locator('.qms-app-topbar, .skip-link');
+ const styles=await chrome.evaluateAll(elements=>elements.map(element=>{
+  const previous=element.getAttribute('style');
+  (element as HTMLElement).style.position='static';
+  if(element.classList.contains('skip-link'))(element as HTMLElement).style.display='none';
+  return previous;
+ }));
+ try { await importer.screenshot({path,animations:'disabled'}); }
+ finally {
+  await chrome.evaluateAll((elements,previous)=>elements.forEach((element,index)=>{
+   if(previous[index]===null)element.removeAttribute('style');else element.setAttribute('style',previous[index]);
+  }),styles);
+ }
+}
+
+for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {
+ test(`document import recovers an idempotent batch in ${view.theme} at ${view.width}px`, async ({ page }, testInfo) => {
+  const state=await fixture(page,false,true,true);
+  state.importStatus=503;
+  await page.setViewportSize({width:view.width,height:900});
+  await page.emulateMedia({colorScheme:view.theme});
+  const importer=await prepareImport(page);
+  expect(state.importWrites).toHaveLength(0);
+  await expect(importer.getByText('RECEIVE → PACK · Packing')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect((await new AxeBuilder({page}).include('.guide-inventory').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+  await captureImporter(page, importer, testInfo.outputPath(`import-confirmation-${view.theme}.png`));
+  await importer.getByRole('button',{name:'Create document drafts'}).click();
+  await expect(importer.getByRole('alert')).toContainText('The outcome could not be confirmed');
+  state.importStatus=200;
+  await importer.getByRole('button',{name:'Retry same batch'}).click();
+  await expect(importer.getByRole('heading',{name:'Import receipt'})).toBeFocused();
+  await expect(importer.getByRole('status')).toContainText('1 document draft recorded');
+  expect(state.importWrites).toHaveLength(2);
+  expect(state.importWrites[0]).toEqual(state.importWrites[1]);
+  expect(state.importWrites[0]).toMatchObject({unit_id:unit,source_system:'Synthetic Odoo export',rows:[{process_id:id,code:'LAB-NEW',source_id:'IMPORT-01'}]});
+  const batchId=state.importWrites[0].batch_id;
+  await captureImporter(page, importer, testInfo.outputPath(`import-receipt-${view.theme}.png`));
+  await page.getByRole('button',{name:'Clear preview'}).click();
+  await importer.getByText('Find an import receipt').click();
+  await importer.getByLabel('Batch ID',{exact:true}).fill(batchId);
+  await importer.getByRole('button',{name:'Find receipt'}).press('Enter');
+  await expect(importer.getByText(batchId,{exact:true})).toBeVisible();
+  expect(state.importWrites).toHaveLength(2);
+  expect(state.writeCount).toBe(0);
+ });
+}
+
+test('document import clears the preview if author authority is revoked before confirmation', async ({page}) => {
+ const state=await fixture(page,false,true,true);
+ const importer=await prepareImport(page);
+ state.author=false;
+ await importer.getByRole('button',{name:'Create document drafts'}).click();
+ await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
+ await expect(importer).toHaveCount(0);
+ await expect(page.getByText('DEMO Receiving procedure')).toHaveCount(0);
+ expect(state.importWrites).toHaveLength(0);
+});
 
 for (const view of [{ width: 375, theme: 'light', name: 'mobile' }, { width: 1280, theme: 'dark', name: 'desktop-dark' }] as const) {
  test(`the ${view.name} roadmap separates reported work and recommends a blocked step`, async ({ page, browserName }) => {

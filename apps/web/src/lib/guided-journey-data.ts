@@ -2,10 +2,11 @@ export type GuideResource = "processes" | "documents" | "implementations" | "ris
 export type GuideUnit = { id: string; code: string; name: string };
 export type GuideRecord = { id: string; code: string; name: string; state: string; qualified: boolean };
 export type ResourceObservation = { kind: "loaded"; records: GuideRecord[]; limited: boolean } | { kind: "restricted" | "unavailable" };
-export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; resources: Record<GuideResource, ResourceObservation> };
+export type GuideSnapshot = { tenantId: string; userId: string; unitId: string; fetchedAt: string; canReadContext: boolean; canCheckMigrationDestination: boolean; canImportDocuments: boolean; resources: Record<GuideResource, ResourceObservation> };
 export class GuideAccessError extends Error {
   constructor(public status: number) { super("The guide context could not be verified."); this.name = "GuideAccessError"; }
 }
+export class DocumentImportResponseError extends GuideAccessError {}
 
 type Context = { tenantId: string; userId: string; unitId: string };
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -18,6 +19,7 @@ const unavailable = () => new Error("Guide data could not be verified.");
 const documentCapabilities = ["documents.read", "documents.author", "documents.review", "documents.approve", "documents.release", "documents.obsolete"];
 const contextCapabilities = ["context.read", "context.manage", "context.review"];
 const migrationDestinationCapabilities = ["projects.read", "projects.manage", "processes.read", "documents.read"];
+const documentImportCapabilities = [...migrationDestinationCapabilities, "documents.author"];
 const knownCapabilities = new Set([...documentCapabilities, ...contextCapabilities, "evidence.read", "evidence.create", "evidence.review", "processes.read", "processes.manage", "controls.read", "controls.manage", "control_instances.read", "control_instances.manage", "risks.read", "risks.manage", "risks.review", "ncr.read", "ncr.manage", "ncr.review", "capa.read", "capa.manage", "capa.review", "audits.read", "audits.manage", "audits.execute", "audits.review", "projects.read", "projects.manage",
   "customer_requirements.read", "customer_requirements.manage", "customer_requirements.review",
   "product_releases.read", "product_releases.manage", "product_releases.authorize",
@@ -160,6 +162,65 @@ export async function loadMigrationDestination(context: Context, signal?: AbortS
   return { processes, documents };
 }
 
+export const documentImportLimit = 50;
+export const importedDocumentTypes = {
+  policy: "Policy", procedure: "Procedure", work_instruction: "Work instruction", form: "Form",
+  record_template: "Record template", manual: "Manual", other: "Other",
+} as const;
+export type ImportedDocumentType = keyof typeof importedDocumentTypes;
+export type DocumentImportDraft = {
+  batch_id: string;
+  source_system: string;
+  rows: { process_id: string; code: string; title: string; document_type: ImportedDocumentType;
+    source_id: string; source_revision: string; source_process: string }[];
+};
+export type ImportReceipt = {
+  batch_id: string;
+  entries: { ordinal: number; source_system: string; source_id: string; source_revision: string;
+    source_process: string; document_id: string; revision_id: string }[];
+};
+
+async function verifyImportAccess(context: Context, signal: AbortSignal, request: typeof fetch) {
+  const capabilities = await checkUnitAccess(context, signal, request);
+  if (!documentImportCapabilities.every(cap => capabilities.has(cap))) throw new GuideAccessError(403);
+}
+
+export async function requestDocumentImport(context: Context, command: { batchId: string } | { draft: DocumentImportDraft; csrf: string }, signal: AbortSignal, request: typeof fetch = fetch): Promise<ImportReceipt> {
+  const draft = "draft" in command ? command.draft : null;
+  const batchId = "batchId" in command ? command.batchId : command.draft.batch_id;
+  if (!uuid(batchId)) throw new GuideAccessError(422);
+  if ("csrf" in command && !/^[A-Za-z0-9_-]{20,256}$/.test(command.csrf)) throw new GuideAccessError(403);
+  await verifyImportAccess(context, signal, request);
+  checkAbort(signal);
+  const path = "/api/identity/documents/import-batches";
+  const response = await request("csrf" in command ? path : `${path}/${batchId}?unit_id=${context.unitId}`, {
+    credentials: "include", cache: "no-store", signal,
+    ...("csrf" in command ? { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": command.csrf },
+      body: JSON.stringify({ ...command.draft, unit_id: context.unitId }) } : {}),
+  });
+  checkAbort(signal);
+  if (response.status !== 200 && (!draft || response.status !== 201)) throw new DocumentImportResponseError(response.status);
+  const receipt: unknown = await response.json();
+  if (!object(receipt) || receipt.batch_id !== batchId || receipt.unit_id !== context.unitId
+    || !Array.isArray(receipt.entries) || !receipt.entries.length || receipt.entries.length > documentImportLimit
+    || draft && receipt.entries.length !== draft.rows.length) throw unavailable();
+  const entries: ImportReceipt["entries"] = receipt.entries.map((entry: unknown, index) => {
+    const source = draft?.rows[index];
+    if (!object(entry) || entry.ordinal !== index + 1 || !uuid(entry.document_id) || !uuid(entry.revision_id)
+      || !label(entry.source_system, 80) || !label(entry.source_id, 120) || !label(entry.source_revision, 60)
+      || !label(entry.source_process, 120) || source && (entry.source_system !== draft?.source_system
+        || entry.source_id !== source.source_id || entry.source_revision !== source.source_revision
+        || entry.source_process !== source.source_process)) throw unavailable();
+    return { ordinal: index + 1, source_system: entry.source_system, source_id: entry.source_id,
+      source_revision: entry.source_revision, source_process: entry.source_process, document_id: entry.document_id, revision_id: entry.revision_id };
+  });
+  if (new Set(entries.map(entry => entry.document_id)).size !== entries.length
+    || new Set(entries.map(entry => entry.revision_id)).size !== entries.length) throw unavailable();
+  await verifyImportAccess(context, signal, request);
+  checkAbort(signal);
+  return { batch_id: batchId, entries };
+}
+
 /** Unit observations only. No record count completes a project, requirement or ISO assessment. */
 export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, request: typeof fetch = fetch): Promise<GuideSnapshot> {
   const caps = await checkUnitAccess(context, signal, request);
@@ -185,5 +246,6 @@ export async function loadGuideSnapshot(context: Context, signal?: AbortSignal, 
   await checkIdentity(context.tenantId, context.userId, signal, request);
   checkAbort(signal);
   return { ...context, fetchedAt: new Date().toISOString(), canReadContext: caps.has("context.read"),
-    canCheckMigrationDestination: migrationDestinationCapabilities.every(cap => caps.has(cap)), resources: observations };
+    canCheckMigrationDestination: migrationDestinationCapabilities.every(cap => caps.has(cap)),
+    canImportDocuments: documentImportCapabilities.every(cap => caps.has(cap)), resources: observations };
 }
