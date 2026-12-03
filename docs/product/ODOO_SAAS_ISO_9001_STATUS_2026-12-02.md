@@ -65,9 +65,17 @@ El lote crea documentos, primeras revisiones en borrador, procedencia y eventos 
 
 El recorrido de migración ofrece el alta a quienes pueden gestionar proyectos, consultar los procesos y documentos de la unidad y crear documentos. Tras comprobar un CSV válido, el responsable asigna un proceso activo del destino a cada proceso de origen y selecciona un tipo documental para el lote de hasta 50 filas. Los documentos de varios tipos se pueden dividir en lotes. La pantalla muestra la unidad, los mapeos y el identificador antes de confirmar. El CSV completo permanece en el navegador. La confirmación envía los datos necesarios para crear los borradores.
 
-El usuario puede repetir el envío con el mismo identificador tras una interrupción y recuperar el recibo por ID desde el paso de inventario. El recibo relaciona cada identificador y revisión de origen con el borrador creado. Las comprobaciones de sesión y permisos abarcan el envío y la consulta del recibo. La creación pertenece al registro documental de la unidad, y el avance del proyecto conserva su revisión independiente. Este paso aún requiere adjuntos históricos, importación de evidencias y reconciliación completa.
+El usuario puede repetir el envío con el mismo identificador tras una interrupción y recuperar el recibo por ID desde el paso de inventario. El recibo relaciona cada identificador y revisión de origen con el borrador creado. Las comprobaciones de sesión y permisos abarcan el envío y la consulta del recibo. La creación pertenece al registro documental de la unidad, y el avance del proyecto conserva su revisión independiente.
 
 Capturas con datos sintéticos y API simulada. [Confirmación en escritorio](reviews/2026-12-03/document-import-ui/import-confirmation-light.png) · [Recibo en móvil oscuro de 320 px](reviews/2026-12-03/document-import-ui/import-receipt-dark.png)
+
+## Adjuntar PDF del origen y comprobar la recepción · 3 diciembre 2026
+
+Desde un recibo, su autor puede consultar qué revisiones tienen un PDF faltante, aceptado, en cuarentena o rechazado. El usuario elige un registro de origen y confirma un PDF de hasta 20 MiB para la primera revisión en borrador. Se reutilizan el escaneo, la cuota, el almacenamiento privado y la bitácora de Documentos. Una revisión que ya contiene un archivo conserva ese contenido. El borrador continúa por el flujo documental de revisión y aprobación.
+
+Después del envío, incluso si se pierde la respuesta, la guía comprueba el tamaño y el SHA-256 del PDF registrado en la revisión. Si tiene huella distinta, conserva el archivo existente y muestra el conflicto. El recibo original sigue siendo inmutable y la consulta del estado exige al autor y los permisos vigentes. Falta cargar adjuntos en bloque, importar evidencias y versiones históricas y reconciliar el resultado contra un manifiesto de origen que un revisor pueda aceptar.
+
+[Archivo seleccionado en escritorio](reviews/2026-12-03/document-import-files/import-file-review-light.png) · [PDF aceptado en móvil oscuro](reviews/2026-12-03/document-import-files/import-file-accepted-dark.png)
 
 ## Trabajo para superar la referencia funcional
 

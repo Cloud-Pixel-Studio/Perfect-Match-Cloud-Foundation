@@ -8,7 +8,7 @@ import tempfile
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from datetime import UTC, date, datetime
-from typing import Annotated, BinaryIO, cast
+from typing import Annotated, BinaryIO, Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -151,6 +151,23 @@ class DocumentImportReceipt(BaseModel):
     batch_id: UUID
     unit_id: UUID
     entries: list[DocumentImportEntry]
+
+
+class DocumentImportFile(BaseModel):
+    ordinal: int
+    revision_id: UUID
+    code: str
+    title: str
+    file_state: Literal["missing", "quarantined", "clean", "rejected"]
+    can_attach: bool
+    sha256: str | None
+    size: int | None
+
+
+class DocumentImportFiles(BaseModel):
+    batch_id: UUID
+    unit_id: UUID
+    files: list[DocumentImportFile]
 
 
 class RevisionInput(BaseModel):
@@ -425,6 +442,42 @@ def get_document_import_batch(
         batch_id=batch_id,
         unit_id=unit_id,
         entries=[DocumentImportEntry.model_validate(row) for row in rows],
+    )
+
+
+@router.get("/import-batches/{batch_id}/files", response_model=DocumentImportFiles)
+def get_document_import_files(
+    batch_id: UUID, unit_id: UUID, response: Response, db: DB, auth: Authenticated
+) -> DocumentImportFiles:
+    actor = _document_import_scope(db, auth, unit_id)
+    result = (
+        db.execute(
+            text("""
+        SELECT i.ordinal, i.revision_id, d.code, d.title, r.file_state,
+               (d.status <> 'obsolete' AND r.status = 'draft' AND r.file_state = 'missing')
+                   AS can_attach,
+               r.file_sha256 AS sha256, r.file_size AS size
+        FROM public.qms_document_import_entries i
+        JOIN public.qms_documents d ON (d.id, d.tenant_id, d.unit_id) =
+                                       (i.document_id, i.tenant_id, i.unit_id)
+        JOIN public.qms_document_revisions r ON (r.id, r.document_id, r.tenant_id) =
+                                               (i.revision_id, i.document_id, i.tenant_id)
+        WHERE i.tenant_id=:tenant AND i.unit_id=:unit
+          AND i.actor_user_id=:actor AND i.batch_id=:batch
+        ORDER BY i.ordinal
+        """),
+            {"tenant": actor.tenant_id, "unit": unit_id, "actor": actor.user_id, "batch": batch_id},
+        )
+        .mappings()
+        .all()
+    )
+    if not result:
+        raise HTTPException(404, "import batch not found")
+    response.headers["Cache-Control"] = "private, no-store"
+    return DocumentImportFiles(
+        batch_id=batch_id,
+        unit_id=unit_id,
+        files=[DocumentImportFile.model_validate(row) for row in result],
     )
 
 

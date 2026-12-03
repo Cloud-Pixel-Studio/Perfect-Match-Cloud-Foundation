@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect,test,type Locator,type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { journeys } from '../src/lib/guided-journeys';
 import type { DocumentImportDraft } from '../src/lib/guided-journey-data';
 import type { ProjectDetail } from '../src/lib/qms-projects';
@@ -11,7 +12,8 @@ const now='2026-11-18T12:00:00Z';
 function sample():ProjectDetail{return {id,tenant_id:tenant,unit_id:unit,code:'QMS-001',name:'Synthetic saved project',journey_key:'initial',catalog_version:'guided-qms-v1',scope_summary:'Synthetic laboratory scope',coordinator_user_id:actor,target_date:null,status:'open',row_version:1,created_by_user_id:actor,created_at:now,updated_at:now,steps:journeys[0].steps.map((s,i)=>({id:`50000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`,tenant_id:tenant,unit_id:unit,project_id:id,step_key:s.id,position:i+1,status:s.productGap?'feature_pending':'not_started',notes:'',assignee_user_id:null,target_date:null,row_version:1,updated_by_user_id:actor,updated_at:now}))};}
 async function fixture(page:Page,readOnly=false,withDestination=false,author=false){
  const state={project:sample(),exists:true,writeStatus:200,readStatus:200,writeCount:0,commitThenFail:false,catalogMismatch:false,destinationStatus:200,
-  author, importWrites:[] as (DocumentImportDraft & { unit_id:string })[], importStatus:201};
+  author, importWrites:[] as (DocumentImportDraft & { unit_id:string })[], importStatus:201,
+  attachments:0, storedFile:null as Buffer | null, disconnectOnUpload:false};
  const caps=['projects.read',...readOnly?[]:['projects.manage'],'processes.read',...withDestination?['documents.read']:[]];
  await page.route('**/api/identity/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname.replace('/api/identity','');
@@ -35,10 +37,26 @@ async function fixture(page:Page,readOnly=false,withDestination=false,author=fal
     if(state.importStatus>=400)return route.fulfill({status:state.importStatus,json:{}});
    }
    const command=state.importWrites.at(-1);
+   if(path.endsWith('/files')) {
+    if(!state.author || !command || !path.endsWith(`${command.batch_id}/files`))return route.fulfill({status:404,json:{}});
+    const file=state.storedFile;
+    return ok({batch_id:command.batch_id,unit_id:unit,files:[{
+     ordinal:1,revision_id:unit,code:command.rows[0].code,title:command.rows[0].title,
+     file_state:file?'clean':'missing',can_attach:!file,sha256:file?createHash('sha256').update(file).digest('hex'):null,size:file?.length??null,
+    }]});
+   }
    if(!state.author || !command || req.method()==='GET' && !path.endsWith(command.batch_id))return route.fulfill({status:404,json:{}});
    return route.fulfill({status:req.method()==='POST'?state.importStatus:200,json:{batch_id:command.batch_id,unit_id:unit,
     entries:command.rows.map((row,index)=>({ordinal:index+1,source_system:command.source_system,source_id:row.source_id,
      source_revision:row.source_revision,source_process:row.source_process,document_id:id,revision_id:unit}))}});
+  }
+  if(path===`/documents/${id}/revisions/${unit}/file` && req.method()==='PUT') {
+   state.attachments++;
+   if(!state.author || !req.headers()['x-csrf-token'])return route.fulfill({status:403,json:{}});
+   if(state.storedFile)return route.fulfill({status:409,json:{}});
+   state.storedFile=req.postDataBuffer();
+   if(state.disconnectOnUpload)return route.abort('connectionreset');
+   return route.fulfill({status:202,json:{}});
   }
   if(!path.startsWith('/qms-projects'))return route.fulfill({status:404,json:{}});
   if(req.method()==='GET'){
@@ -223,6 +241,38 @@ test('document import clears the preview if author authority is revoked before c
  await expect(page.getByText('DEMO Receiving procedure')).toHaveCount(0);
  expect(state.importWrites).toHaveLength(0);
 });
+
+for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as const) {
+ test(`imported PDF is confirmed by reconciliation in ${view.theme} at ${view.width}px`, async ({page}, testInfo) => {
+  const state=await fixture(page,false,true,true);
+  state.disconnectOnUpload=true;
+  await page.setViewportSize({width:view.width,height:900});
+  await page.emulateMedia({colorScheme:view.theme});
+  const importer=await prepareImport(page);
+  await importer.getByRole('button',{name:'Create document drafts'}).click();
+  const files=importer.getByRole('region',{name:'Source PDFs'});
+  await files.getByRole('button',{name:'Check file status'}).press('Enter');
+  await expect(files.getByText('0 of 1 PDFs accepted')).toBeVisible();
+  const pdf=Buffer.from('%PDF-1.7\nSynthetic Receiving handbook\n%%EOF');
+  await files.getByLabel('Source PDF',{exact:true}).setInputFiles({name:'receiving.pdf',mimeType:'application/pdf',buffer:pdf});
+  expect(state.attachments).toBe(0);
+  await expect(files.getByText('IMPORT-01 · B',{exact:true})).toBeVisible();
+  expect((await new AxeBuilder({page}).include('.guide-import-files').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await captureImporter(page,files,testInfo.outputPath(`import-file-review-${view.theme}.png`));
+  await files.getByRole('button',{name:'Attach selected PDF'}).press('Enter');
+  await expect(files.getByText('PDF accepted. This revision still follows document review.')).toBeVisible();
+  await expect(files.getByText('1 of 1 PDFs accepted')).toBeVisible();
+  await expect(files.getByRole('button',{name:'Attach selected PDF'})).toHaveCount(0);
+  expect(state.attachments).toBe(1);
+  expect(state.storedFile).toEqual(pdf);
+  await captureImporter(page,files,testInfo.outputPath(`import-file-accepted-${view.theme}.png`));
+  state.author=false;
+  await files.getByRole('button',{name:'Refresh file status'}).press('Enter');
+  await expect(page.getByRole('alert').filter({hasText:'The session or import access could not be verified'})).toBeVisible();
+  await expect(files).toHaveCount(0);
+ });
+}
 
 for (const view of [{ width: 375, theme: 'light', name: 'mobile' }, { width: 1280, theme: 'dark', name: 'desktop-dark' }] as const) {
  test(`the ${view.name} roadmap separates reported work and recommends a blocked step`, async ({ page, browserName }) => {
