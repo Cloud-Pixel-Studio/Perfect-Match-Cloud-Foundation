@@ -20,6 +20,9 @@ jobs:
   scan-vendor-candidates:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      KEYCLOAK_PR_IMAGE: quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+      SEAWEEDFS_PR_IMAGE: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     steps:
       - name: Validate candidate references
         if: github.event_name == 'workflow_dispatch'
@@ -37,15 +40,15 @@ jobs:
           [[ "$KEYCLOAK_IMAGE" == quay.io/keycloak/keycloak:* ]] || { echo "::error::Unexpected Keycloak registry"; exit 1; }
           [[ "$SEAWEEDFS_IMAGE" == chrislusf/seaweedfs:* ]] || { echo "::error::Unexpected SeaweedFS registry"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Resolve and scan official candidate images on PR
+      - name: Pull digest-pinned official candidate images on PR
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          docker pull quay.io/keycloak/keycloak:26.8.2
-          docker pull chrislusf/seaweedfs:4.54
-          docker image inspect quay.io/keycloak/keycloak:26.8.2 --format '{{json .RepoDigests}}' > artifacts/keycloak-resolved-digests.json
-          docker image inspect chrislusf/seaweedfs:4.54 --format '{{json .RepoDigests}}' > artifacts/seaweedfs-resolved-digests.json
+          docker pull "$KEYCLOAK_PR_IMAGE"
+          docker pull "$SEAWEEDFS_PR_IMAGE"
+          docker image inspect "$KEYCLOAK_PR_IMAGE" --format '{{json .RepoDigests}}' > artifacts/keycloak-resolved-digests.json
+          docker image inspect "$SEAWEEDFS_PR_IMAGE" --format '{{json .RepoDigests}}' > artifacts/seaweedfs-resolved-digests.json
           jq -e 'type == "array" and length > 0 and all(test("@sha256:[0-9a-f]{64}$"))' artifacts/keycloak-resolved-digests.json >/dev/null
           jq -e 'type == "array" and length > 0 and all(test("@sha256:[0-9a-f]{64}$"))' artifacts/seaweedfs-resolved-digests.json >/dev/null
       - name: Install pinned Trivy for PR candidate scans
@@ -54,7 +57,7 @@ jobs:
         with:
           version: v0.74.0
           scan-type: image
-          image-ref: quay.io/keycloak/keycloak:26.8.2
+          image-ref: ${{ env.KEYCLOAK_PR_IMAGE }}
           scanners: vuln
           format: json
           exit-code: '0'
@@ -67,6 +70,11 @@ jobs:
           # digest for the expected registry/repository before scanning.
           KEYCLOAK_DIGEST="$(jq -er '[.[] | select(startswith("quay.io/keycloak/keycloak@sha256:"))] | if length == 1 then .[0] else error("Expected exactly one Keycloak digest") end' artifacts/keycloak-resolved-digests.json)"
           SEAWEEDFS_DIGEST="$(jq -er '[.[] | select(startswith("chrislusf/seaweedfs@sha256:"))] | if length == 1 then .[0] else error("Expected exactly one SeaweedFS digest") end' artifacts/seaweedfs-resolved-digests.json)"
+          if [[ "$KEYCLOAK_DIGEST" != "${KEYCLOAK_PR_IMAGE%%:*}@${KEYCLOAK_PR_IMAGE##*@}" ||
+                "$SEAWEEDFS_DIGEST" != "${SEAWEEDFS_PR_IMAGE%%:*}@${SEAWEEDFS_PR_IMAGE##*@}" ]]; then
+            echo '::error::Resolved vendor image does not match its pinned digest'
+            exit 1
+          fi
           trivy image --format json --scanners vuln --output artifacts/keycloak-pr-candidate.json "$KEYCLOAK_DIGEST"
           trivy image --format json --scanners vuln --output artifacts/seaweedfs-pr-candidate.json "$SEAWEEDFS_DIGEST"
           for report in artifacts/keycloak-pr-candidate.json artifacts/seaweedfs-pr-candidate.json; do
