@@ -56,6 +56,44 @@ jobs:
             --report "seaweedfs-candidate-config@$config_id" artifacts/seaweedfs-candidate.json \
             --output artifacts/seaweedfs-candidate-inventory.json
           jq -e '.high_or_critical_count == 0' artifacts/seaweedfs-candidate-inventory.json >/dev/null
+      - name: Verify authenticated access to private synthetic files
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch=$(mktemp -d)
+          container=''
+          trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$scratch"' EXIT
+          access_key=$(openssl rand -hex 14)
+          secret_key=$(openssl rand -hex 32)
+          export access_key secret_key
+          jq -n '{identities: [{name: "synthetic-ci", credentials: [{accessKey: env.access_key, secretKey: env.secret_key}], actions: ["Admin", "Read", "List", "Write"]}]}' > "$scratch/identity.json"
+          container=$(docker run -d --hostname seaweedfs --publish 127.0.0.1::8333 \
+            --mount "type=bind,src=$scratch/identity.json,dst=/etc/seaweedfs/s3.json,readonly" \
+            "$CANDIDATE_IMAGE" server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 \
+            -master.volumeSizeLimitMB=256 -master.telemetry=false -s3.config=/etc/seaweedfs/s3.json)
+          binding=$(docker port "$container" 8333/tcp)
+          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          endpoint="http://$binding"
+          signed_request() {
+            printf 'user = "%s:%s"\n' "$access_key" "$secret_key" |
+              curl --config - --aws-sigv4 'aws:amz:us-east-1:s3' --silent --show-error \
+                --fail --max-time 5 "$@"
+          }
+          for attempt in $(seq 1 40); do
+            if signed_request "$endpoint/" --output /dev/null 2>/dev/null; then break; fi
+            if [[ "$attempt" == 40 ]]; then echo '::error::Synthetic SeaweedFS did not become ready'; exit 1; fi
+            sleep 1
+          done
+          printf 'Perfect Match QMS synthetic private storage check\n' > "$scratch/source.txt"
+          signed_request --request PUT "$endpoint/qms-synthetic-evidence" --output /dev/null
+          object="$endpoint/qms-synthetic-evidence/document.txt"
+          signed_request --request PUT --data-binary "@$scratch/source.txt" "$object" --output /dev/null
+          signed_request "$object" --output "$scratch/download.txt"
+          cmp "$scratch/source.txt" "$scratch/download.txt"
+          anonymous_status=$(curl --silent --show-error --max-time 5 --output "$scratch/anonymous.txt" --write-out '%{http_code}' "$object")
+          [[ "$anonymous_status" == 403 ]]
+          printf '{"signed_write":true,"signed_read_matches":true,"anonymous_read_status":%s}\n' \
+            "$anonymous_status" > artifacts/seaweedfs-private-storage-check.json
       - name: Upload evidence for the candidate
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
