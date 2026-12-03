@@ -471,6 +471,200 @@ def test_competing_import_review_decisions_record_one_result(boundary: Boundary)
         )
 
 
+def evidence_target(case: Boundary, count: int) -> tuple[str, list[dict[str, Any]]]:
+    grant(
+        case,
+        "member",
+        "controls.manage",
+        "controls.read",
+        "control_instances.manage",
+        "control_instances.read",
+    )
+    control = case.call(
+        "POST",
+        "/controls",
+        {
+            "unit_id": str(SITE),
+            "process_id": case.process,
+            "code": "MIGRATION-EVIDENCE",
+            "name": "Synthetic receiving control",
+            "objective": "Check evidence provenance",
+        },
+        role="member",
+        expected=201,
+    )
+    for index in range(count):
+        case.call(
+            "POST",
+            f"/controls/{control['id']}/evidence-requirements",
+            {"name": f"Synthetic evidence {index}", "sequence": index + 1},
+            role="member",
+            expected=201,
+        )
+    case.call(
+        "POST",
+        f"/controls/{control['id']}/activate",
+        {"expected_version": control["row_version"]},
+        role="member",
+    )
+    instance = case.call(
+        "POST",
+        f"/control-instances?unit_id={SITE}&process_id={case.process}",
+        {"control_id": control["id"], "code": "MIG-IMP", "name": "Synthetic implementation"},
+        role="member",
+        expected=201,
+    )
+    return instance["id"], case.call(
+        "GET", f"/control-instance-evidence?instance_id={instance['id']}", role="member"
+    )
+
+
+def evidence_batch(instance_id: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "batch_id": str(uuid4()),
+        "unit_id": str(SITE),
+        "control_instance_id": instance_id,
+        "source_system": "Synthetic historical QMS",
+        "rows": [
+            {
+                "evidence_id": row["id"],
+                "source_id": f"LEGACY-{row['sequence']}",
+                "source_control": "Receiving 2024",
+                "evidence_summary": "Synthetic legacy summary",
+            }
+            for row in rows
+        ],
+    }
+
+
+def test_evidence_import_is_idempotent_and_requires_independent_review(boundary: Boundary) -> None:
+    case = boundary
+    instance, rows = evidence_target(case, 1)
+    base = "/control-instance-evidence/import-batches"
+    draft = evidence_batch(instance, rows)
+    case.call("POST", base, draft, role="member", expected=403)
+    grant(case, "member", "projects.manage", "evidence.review")
+    grant(case, "admin", "projects.manage", "control_instances.manage", "evidence.review")
+    result = case.call("POST", base, draft, role="member", expected=201)
+    assert result["entries"][0]["evidence_id"] == rows[0]["id"]
+    route = f"{base}/{draft['batch_id']}?unit_id={SITE}"
+    response = case.clients["member"].get(route)
+    assert response.headers["Cache-Control"] == "private, no-store" and response.json() == result
+    assert case.call("POST", base, draft, role="member") == result
+    case.call("GET", route, role="admin", expected=404)
+    case.call("POST", base, {**draft, "unit_id": str(B_SITE)}, role="member", expected=403)
+    case.call(
+        "POST", base, {**draft, "source_system": "A different source"}, role="member", expected=409
+    )
+    updated = case.call("GET", f"/control-instance-evidence?instance_id={instance}", role="member")[
+        0
+    ]
+    assert updated["status"] == "draft" and updated["row_version"] == 2
+    assert updated["submitted_by_user_id"] is None and updated["reviewed_by_user_id"] is None
+    assert updated["evidence_summary"] == "Synthetic legacy summary"
+    endpoint = f"/control-instance-evidence/{rows[0]['id']}"
+    case.call("POST", endpoint + "/submit", {"expected_version": 2}, role="member")
+    decision = {
+        "expected_version": 3,
+        "target_status": "accepted",
+        "decision": "Synthetic independent decision",
+    }
+    case.call("POST", endpoint + "/review", decision, role="member", expected=403)
+    accepted = case.call("POST", endpoint + "/review", decision, role="admin")
+    assert accepted["reviewed_by_user_id"] == str(USERS["admin"])
+    assert case.call("GET", route, role="member") == result
+    with case.runtime.connect() as db:
+        context(db, USERS["owner"], B)
+        assert db.scalar(text("SELECT count(*) FROM qms_evidence_import_entries")) == 0
+    with pytest.raises(DBAPIError) as denied, case.runtime.begin() as db:
+        context(db, USERS["member"], A)
+        db.execute(text("DELETE FROM qms_evidence_import_entries"))
+    assert sqlstate(denied.value) == "42501"
+    with case.admin.connect() as db:
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM audit_events WHERE action='control_instance_evidence.updated'"
+                )
+            )
+            == 1
+        )
+
+
+def test_evidence_import_rolls_back_and_preserves_existing_drafts(boundary: Boundary) -> None:
+    case = boundary
+    instance, rows = evidence_target(case, 3)
+    grant(case, "member", "projects.manage")
+    base = "/control-instance-evidence/import-batches"
+    case.call("POST", base, evidence_batch(instance, rows[:1]), role="member", expected=201)
+    collision = evidence_batch(instance, rows[1:])
+    collision["rows"][1]["source_id"] = "LEGACY-1"
+    response = case.call("POST", base, collision, role="member", expected=409)
+    assert response == {
+        "detail": "evidence import conflicts with the destination or source provenance"
+    }
+    case.call("GET", f"{base}/{collision['batch_id']}?unit_id={SITE}", role="member", expected=404)
+    state = case.call("GET", f"/control-instance-evidence?instance_id={instance}", role="member")
+    assert [row["row_version"] for row in state] == [2, 1, 1]
+    assert [row["evidence_summary"] for row in state[1:]] == ["", ""]
+    case.call(
+        "PATCH",
+        f"/control-instance-evidence/{rows[2]['id']}",
+        {"expected_version": 1, "evidence_summary": "Existing human draft"},
+        role="member",
+    )
+    case.call("POST", base, evidence_batch(instance, rows[1:]), role="member", expected=409)
+    state = case.call("GET", f"/control-instance-evidence?instance_id={instance}", role="member")
+    assert state[1]["row_version"] == 1 and state[2]["evidence_summary"] == "Existing human draft"
+    with case.admin.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM qms_evidence_import_entries")) == 1
+
+
+def test_evidence_import_requires_released_document_and_handles_parallel_replay(
+    boundary: Boundary, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = boundary
+    instance, rows = evidence_target(case, 1)
+    grant(case, "member", "projects.manage")
+    doc, revision, _ = document(case, monkeypatch)
+    payload = evidence_batch(instance, rows)
+    payload["rows"][0].update({"document_id": doc["id"], "document_revision_id": revision["id"]})
+    base = "/control-instance-evidence/import-batches"
+    case.call("POST", base, payload, role="member", expected=409)
+    case.call(
+        "POST",
+        path(doc, revision, "submit"),
+        {"expected_version": revision["row_version"]},
+        role="member",
+    )
+    case.call(
+        "POST",
+        path(doc, revision, "approve"),
+        {"expected_version": revision["row_version"] + 1},
+        role="admin",
+    )
+    case.call(
+        "POST",
+        path(doc, revision, "release"),
+        {"expected_version": revision["row_version"] + 2},
+        role="member",
+    )
+    barrier = Barrier(2)
+
+    def send() -> tuple[int, dict[str, Any]]:
+        barrier.wait(timeout=5)
+        response = case.clients["member"].post(base, json=payload)
+        return response.status_code, dict(response.json())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(send) for _ in range(2)]
+        results = [future.result(timeout=20) for future in futures]
+    assert sorted(status for status, _receipt in results) == [200, 201]
+    assert results[0][1] == results[1][1]
+    state = case.call("GET", f"/control-instance-evidence?instance_id={instance}", role="member")[0]
+    assert state["document_revision_id"] == revision["id"] and state["status"] == "draft"
+
+
 def document(
     case: Boundary, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[dict[str, Any], dict[str, Any], MemoryStorage]:
