@@ -13,6 +13,7 @@ import { WorkspaceHeader } from "./workspace-register";
 import { DocumentMigrationPreflight } from "./document-migration-preflight";
 import { DocumentMigrationReviewRegister } from "./document-migration-review-register";
 import { EvidenceMigrationImport } from "./evidence-migration-import";
+import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 import type { ProjectDetail, ProjectMember, ProjectStep } from "../lib/qms-projects";
 import type { WorkspaceId } from "../lib/workspace-navigation";
 
@@ -335,10 +336,11 @@ function GuideScope({ tenantId, userId, preferredUnitId, onUnitChange, onNavigat
           <section className="guide-instructions" aria-labelledby="guide-instructions-heading"><h5 id="guide-instructions-heading">What to do</h5><ol>{step.instructions.map((instruction, index) => <li key={`${step.id}-${index}`}>{instruction}</li>)}</ol></section>
           <dl className="guide-outputs"><div><dt>Expected output</dt><dd>{step.expected}</dd></div><div><dt>Review before moving on</dt><dd>{step.doneWhen}</dd></div></dl>
           {(step.limitation || step.unitRegister) && <p className="guide-limitation"><Info aria-hidden="true" size={17} />{step.limitation ?? step.productGap}</p>}
-          {journey.id === "migrate" && step.id === "source-inventory" && unit && projectCanManage && !accessError &&
+          {journey.id === "migrate" && step.id === "source-inventory" && unit && projectCanManage && !accessError && (snapshotLoading ?
+            <RecordWorkspaceSkeleton label="Checking document migration access" /> :
             <DocumentMigrationPreflight key={`${unitId}:${project?.id ?? "guide"}:${canCheckMigrationDestination}:${canImportDocuments}`} context={projectContext}
               canCheckDestination={canCheckMigrationDestination} canImportDocuments={canImportDocuments}
-              destinationLabel={`${unit.code} · ${unit.name}`} onImportBusy={setImportBusy} />}
+              destinationLabel={`${unit.code} · ${unit.name}`} onImportBusy={setImportBusy} />)}
           {journey.id === "migrate" && step.id === "source-inventory" && unit && !accessError && (canImportDocuments || canReviewDocumentImports) &&
             <DocumentMigrationReviewRegister key={`${unitId}:${canReviewDocumentImports}`} context={projectContext}
               canReview={canReviewDocumentImports} canReadFiles={snapshot?.canReadImportFiles === true}

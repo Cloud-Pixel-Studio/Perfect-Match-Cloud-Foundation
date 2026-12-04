@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { inventoryByteLimit } from "../lib/document-migration-inventory";
 import { evidenceInventoryTemplate, evidenceSourceLabel, parseEvidenceInventory, type EvidenceInventory } from "../lib/evidence-migration-inventory";
 import {
@@ -47,10 +47,19 @@ export function EvidenceMigrationImport({ context, unitName, disabled, onBusy, o
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const loadButton = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<"heading" | "review" | "load" | null>(null);
   useEffect(() => () => {
     selection.current += 1;
     request.current?.abort();
   }, []);
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (busy || !target) return;
+    pendingFocus.current = null;
+    if (target === "heading") heading.current?.focus();
+    else if (target === "review") reviewButton.current?.focus();
+    else loadButton.current?.focus();
+  }, [busy, draft, receipt]);
 
   const sourceRows = inventory && "rows" in inventory ? inventory.rows : [];
   const targets = new Set(slots?.eligible.map(item => item.id));
@@ -141,18 +150,18 @@ export function EvidenceMigrationImport({ context, unitName, disabled, onBusy, o
     event.preventDefault();
     if (!control || !validMapping || !evidenceSourceLabel(source.trim(), 80)) return;
     setError("");
+    pendingFocus.current = "heading";
     setDraft({ batch_id: crypto.randomUUID(), control_instance_id: control.id, source_system: source.trim(),
       rows: sourceRows.map(row => ({ ...row, evidence_id: mapping.get(row.source_id)! })) });
-    requestAnimationFrame(() => heading.current?.focus());
   }
 
   function displayReceipt(result: EvidenceImportReceipt) {
+    pendingFocus.current = "heading";
     setReceipt(result);
     setDraft(null);
     setUncertain(false);
     setInventory(null);
     resetMapping();
-    requestAnimationFrame(() => heading.current?.focus());
   }
 
   async function send() {
@@ -173,8 +182,8 @@ export function EvidenceMigrationImport({ context, unitName, disabled, onBusy, o
           <small>{item.source_system} · Evidence ID {item.evidence_id}</small></li>)}
       </ul><p>Implementation ID <code>{receipt.control_instance_id}</code></p></details>
       <div className="cc-actions"><button type="button" className="secondary-action compact-action" disabled={busy || disabled} onClick={() => {
+        pendingFocus.current = "load";
         setReceipt(null); setControl(null);
-        requestAnimationFrame(() => loadButton.current?.focus());
       }}>Start another import</button></div>
     </> : draft ? <>
       <h6 ref={heading} tabIndex={-1}>Confirm evidence import</h6>
@@ -190,7 +199,8 @@ export function EvidenceMigrationImport({ context, unitName, disabled, onBusy, o
         <button type="button" className="primary-action compact-action" disabled={busy || disabled} onClick={() => void send()}>
           {uncertain ? "Retry same evidence import" : "Import evidence drafts"}</button>
         {!uncertain && <button type="button" className="secondary-action compact-action" disabled={busy || disabled} onClick={() => {
-          setDraft(null); requestAnimationFrame(() => reviewButton.current?.focus());
+          pendingFocus.current = "review";
+          setDraft(null);
         }}>Edit evidence mapping</button>}
       </div>
     </> : <>

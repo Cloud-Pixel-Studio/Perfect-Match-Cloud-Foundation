@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   attachDocumentImportPdf, documentImportPdfLimit, DocumentImportResponseError, isDocumentImportAccessLost,
   loadDocumentImportFiles, type ImportReceipt,
@@ -39,7 +39,13 @@ export function DocumentMigrationBulkPdfs({ context, receipt, manifest, disabled
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const focusResult = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (busy || !preview || !focusResult.current) return;
+    focusResult.current = false;
+    resultHeading.current?.focus();
+  }, [busy, preview]);
 
   async function acquire(action: (controller: AbortController) => Promise<void>) {
     if (disabled || request.current) return;
@@ -67,10 +73,6 @@ export function DocumentMigrationBulkPdfs({ context, receipt, manifest, disabled
     return loadDocumentImportFiles(context, receipt, AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]));
   }
 
-  function focusResult() {
-    requestAnimationFrame(() => resultHeading.current?.focus());
-  }
-
   async function checkSelection() {
     await acquire(async controller => {
       setPreview(null);
@@ -83,7 +85,7 @@ export function DocumentMigrationBulkPdfs({ context, receipt, manifest, disabled
       const files = await readStatus(controller);
       controller.signal.throwIfAborted();
       setPreview(planMigrationPdfs(fingerprints, reconcileDocumentBatch(context, receipt, files, manifest, new Date().toISOString())));
-      focusResult();
+      focusResult.current = true;
     });
   }
 
@@ -135,7 +137,7 @@ export function DocumentMigrationBulkPdfs({ context, receipt, manifest, disabled
           break;
         }
       }
-      focusResult();
+      focusResult.current = true;
     });
   }
 
