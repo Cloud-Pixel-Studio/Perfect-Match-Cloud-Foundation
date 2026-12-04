@@ -86,9 +86,13 @@ jobs:
             --mount "type=bind,src=$scratch/identity.json,dst=/etc/seaweedfs/s3.json,readonly" \
             "$CANDIDATE_IMAGE" server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 \
             -master.volumeSizeLimitMB=256 -master.telemetry=false -s3.config=/etc/seaweedfs/s3.json)
-          binding=$(docker port "$container" 8333/tcp)
-          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          endpoint="http://$binding"
+          storage_endpoint() {
+            local binding
+            binding=$(docker port "$container" 8333/tcp)
+            if [[ ! "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then return 1; fi
+            printf 'http://%s\n' "$binding"
+          }
+          endpoint=$(storage_endpoint)
           signed_request() {
             printf 'user = "%s:%s"\n' "$access_key" "$secret_key" |
               curl --config - --aws-sigv4 'aws:amz:us-east-1:s3' --silent --show-error \
@@ -106,7 +110,8 @@ jobs:
           printf 'Perfect Match QMS synthetic private storage check\n' > "$scratch/source.txt"
           echo 'Creating the synthetic private bucket'
           signed_request --request PUT "$endpoint/qms-synthetic-evidence" --output /dev/null
-          object="$endpoint/qms-synthetic-evidence/document.txt"
+          object_path=/qms-synthetic-evidence/document.txt
+          object="$endpoint$object_path"
           echo 'Writing and reading the synthetic object'
           signed_request --request PUT --data-binary "@$scratch/source.txt" "$object" --output /dev/null
           signed_request "$object" --output "$scratch/download.txt"
@@ -114,10 +119,17 @@ jobs:
           anonymous_status=$(curl --silent --show-error --max-time 5 --output "$scratch/anonymous.txt" --write-out '%{http_code}' "$object")
           [[ "$anonymous_status" == 403 ]]
           docker restart "$container" >/dev/null
+          # Docker can allocate a different host port after restart.
+          object="$(storage_endpoint)$object_path"
           echo 'Reading the same object after a container restart'
           for attempt in $(seq 1 40); do
             if signed_request --max-time 5 "$object" --output "$scratch/restarted.txt" 2>/dev/null; then break; fi
-            if [[ "$attempt" == 40 ]]; then echo '::error::Synthetic object did not return after restart'; exit 1; fi
+            if [[ "$attempt" == 40 ]]; then
+              docker inspect "$container" --format 'Synthetic SeaweedFS state: {{.State.Status}}, exit: {{.State.ExitCode}}'
+              signed_request --max-time 5 "$object" --output /dev/null || true
+              echo '::error::Synthetic object did not return after restart'
+              exit 1
+            fi
             sleep 1
           done
           cmp "$scratch/source.txt" "$scratch/restarted.txt"
