@@ -31,3 +31,6 @@ RUN --network=none --mount=type=bind,from=rpm-update,source=/tmp/removed-sqlite-
       if test -f "$path" || test -L "$path"; then rm -- "$path"; fi; \
     done < /tmp/removed-sqlite-paths
 USER 1000
+ENV KC_HEALTH_ENABLED=true
+HEALTHCHECK --interval=8s --timeout=5s --start-period=30s --retries=24 \
+    CMD ["/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3; grep -q '200 OK' <&3"]

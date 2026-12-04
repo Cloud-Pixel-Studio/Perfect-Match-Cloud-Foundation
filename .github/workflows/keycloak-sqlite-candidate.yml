@@ -81,7 +81,12 @@ jobs:
               --user pmqms-synthetic-admin --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config /tmp/synthetic-kcadm >/dev/null
             /opt/keycloak/bin/kcadm.sh get realms/master --fields realm --config /tmp/synthetic-kcadm
           ' | jq -e '.realm == "master"' >/dev/null
-          printf '{"oidc_discovery":true,"jwks":true,"admin_sign_in":true,"production_authorized":false}\n' > artifacts/keycloak-smoke.json
+          for attempt in $(seq 1 20); do
+            if [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") == healthy ]]; then break; fi
+            if [[ "$attempt" == 20 ]]; then echo '::error::Keycloak readiness probe failed'; exit 1; fi
+            sleep 1
+          done
+          printf '{"oidc_discovery":true,"jwks":true,"admin_sign_in":true,"healthcheck":true,"production_authorized":false}\n' > artifacts/keycloak-smoke.json
       - name: Upload the candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
