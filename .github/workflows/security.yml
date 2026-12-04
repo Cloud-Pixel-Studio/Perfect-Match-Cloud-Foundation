@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       TRIVY_CACHE_DIR: /tmp/trivy-cache
+      PMC_RELEASE_IMAGE_TAG: ${{ github.event.pull_request.head.sha || github.sha }}
+      COMPOSE_FILE: docker-compose.yml:infrastructure/ci/patched-vendors.compose.yml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -81,6 +83,13 @@ jobs:
           docker image inspect "pmcloud-api:${IMAGE_TAG}" "pmcloud-web:${IMAGE_TAG}" > artifacts/application-images.json
       - name: Build hardened PostgreSQL image
         run: ./scripts/build-test-postgres.sh
+      - name: Build patched storage and antivirus for disposable CI
+        run: |
+          for component in seaweedfs clamav; do
+            docker build --platform linux/amd64 --target "$component" \
+              --tag "pmcloud-${component}:${PMC_RELEASE_IMAGE_TAG}" \
+              --file infrastructure/ci/patched-vendors.Dockerfile .
+          done
       - name: Prepare disposable CI runtime
         id: runtime
         continue-on-error: true
@@ -157,10 +166,15 @@ jobs:
         if: always()
         id: third-party-images
         run: |
+          docker compose --env-file "${RUNNER_TEMP}/pmcloud/dev.env" config --format json |
+            python3 -c 'import json,sys; sys.path.insert(0,"scripts"); from release_image_evidence import compose_vendor_references; json.dump(compose_vendor_references(json.load(sys.stdin),sys.argv[1]),sys.stdout)' "$PMC_RELEASE_IMAGE_TAG" \
+            > artifacts/vendor-image-references.json
+          seaweedfs_image=$(jq -er '.seaweedfs' artifacts/vendor-image-references.json)
+          clamav_image=$(jq -er '.clamav' artifacts/vendor-image-references.json)
           trivy image --format json --scanners vuln --output artifacts/trivy-postgres-image.json pmcloud-postgres:local
-          trivy image --format json --scanners vuln --output artifacts/trivy-seaweedfs-image.json chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+          trivy image --format json --scanners vuln,secret --output artifacts/trivy-seaweedfs-image.json "$seaweedfs_image"
           trivy image --format json --scanners vuln --output artifacts/trivy-keycloak-image.json quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
-          trivy image --format json --scanners vuln --output artifacts/trivy-clamav-image.json clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+          trivy image --format json --scanners vuln,secret --output artifacts/trivy-clamav-image.json "$clamav_image"
           for report in artifacts/trivy-postgres-image.json artifacts/trivy-seaweedfs-image.json artifacts/trivy-keycloak-image.json artifacts/trivy-clamav-image.json; do
             jq -e '.Results | type == "array"' "$report" >/dev/null
           done
@@ -185,7 +199,8 @@ jobs:
           trivy image --format cyclonedx --output artifacts/sbom-api.json "pmcloud-api:${IMAGE_TAG}"
           trivy image --format cyclonedx --output artifacts/sbom-web.json "pmcloud-web:${IMAGE_TAG}"
           trivy image --format cyclonedx --output artifacts/sbom-keycloak.json quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
-          trivy image --format cyclonedx --output artifacts/sbom-clamav.json clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+          trivy image --format cyclonedx --output artifacts/sbom-seaweedfs.json "$(jq -er '.seaweedfs' artifacts/vendor-image-references.json)"
+          trivy image --format cyclonedx --output artifacts/sbom-clamav.json "$(jq -er '.clamav' artifacts/vendor-image-references.json)"
           for sbom in artifacts/sbom-*.json; do
             jq -e '.bomFormat == "CycloneDX" and (.metadata | type == "object") and (.components | length > 0)' "$sbom" >/dev/null
           done
@@ -213,6 +228,7 @@ jobs:
           SBOM_API=$(component_count artifacts/sbom-api.json)
           SBOM_WEB=$(component_count artifacts/sbom-web.json)
           SBOM_KEYCLOAK=$(component_count artifacts/sbom-keycloak.json)
+          SBOM_SEAWEEDFS=$(component_count artifacts/sbom-seaweedfs.json)
           SBOM_CLAMAV=$(component_count artifacts/sbom-clamav.json)
           jq -n \
             --arg sha "$IMAGE_TAG" \
@@ -228,8 +244,9 @@ jobs:
             --argjson api_components "$SBOM_API" \
             --argjson web_components "$SBOM_WEB" \
             --argjson keycloak_components "$SBOM_KEYCLOAK" \
+            --argjson seaweedfs_components "$SBOM_SEAWEEDFS" \
             --argjson clamav_components "$SBOM_CLAMAV" \
-            '{github_sha: $sha, workflow_run_id: $run, runtime_outcome: $runtime, application_images: $images, zap: $zap, licenses: $licenses, application_image_high_or_critical: $application_image_findings, third_party_image_high_or_critical: $third_party_images, sboms: {count: $sboms, repository_components: $repository_components, api_components: $api_components, web_components: $web_components, keycloak_components: $keycloak_components, clamav_components: $clamav_components}}' \
+            '{github_sha: $sha, workflow_run_id: $run, runtime_outcome: $runtime, application_images: $images, zap: $zap, licenses: $licenses, application_image_high_or_critical: $application_image_findings, third_party_image_high_or_critical: $third_party_images, sboms: {count: $sboms, repository_components: $repository_components, api_components: $api_components, web_components: $web_components, keycloak_components: $keycloak_components, seaweedfs_components: $seaweedfs_components, clamav_components: $clamav_components}}' \
             /dev/null > artifacts/release-evidence-manifest.json
       - name: Enforce final release gates
         if: always()
@@ -243,7 +260,7 @@ jobs:
           jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" '.source_sha == $sha and .workflow_run_id == $run and .integrity_verified == true and .production_authorized == false and (.images | length) == 6 and .high_or_critical_count == 0 and .secret_high_or_critical_count == 0' artifacts/release-image-evidence.json >/dev/null
           jq -e 'to_entries | all(.value == 0)' artifacts/application-image-gate.json >/dev/null
           jq -e 'to_entries | all(.value == 0)' artifacts/third-party-image-gate.json >/dev/null
-          jq -e '.sboms.count == 5 and ([.sboms.repository_components,.sboms.api_components,.sboms.web_components,.sboms.keycloak_components,.sboms.clamav_components] | all(. > 0))' artifacts/release-evidence-manifest.json >/dev/null
+          jq -e '.sboms.count == 6 and ([.sboms.repository_components,.sboms.api_components,.sboms.web_components,.sboms.keycloak_components,.sboms.seaweedfs_components,.sboms.clamav_components] | all(. > 0))' artifacts/release-evidence-manifest.json >/dev/null
       - name: Stop disposable CI runtime
         if: always()
         run: |

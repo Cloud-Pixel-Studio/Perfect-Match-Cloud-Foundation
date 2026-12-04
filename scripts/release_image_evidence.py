@@ -17,6 +17,7 @@ from typing import Any
 from trivy_cve_inventory import inventory
 
 ROLES = {"api", "web", "postgres", "seaweedfs", "keycloak", "clamav"}
+PATCHED_CI_VENDORS = {"seaweedfs", "clamav"}
 REPOSITORIES = {
     "seaweedfs": "chrislusf/seaweedfs",
     "keycloak": "quay.io/keycloak/keycloak",
@@ -70,6 +71,9 @@ def validate_reference(role: str, reference: str, source_sha: str) -> None:
     elif role == "postgres":
         if reference != "pmcloud-postgres:local":
             raise ValueError("unexpected PostgreSQL image reference")
+    elif role in PATCHED_CI_VENDORS and reference == f"pmcloud-{role}:{source_sha}":
+        if not SHA.fullmatch(source_sha):
+            raise ValueError("patched vendor image requires the exact source SHA")
     else:
         if not re.fullmatch(
             re.escape(REPOSITORIES[role])
@@ -81,7 +85,7 @@ def validate_reference(role: str, reference: str, source_sha: str) -> None:
             )
 
 
-def compose_vendor_references(config: object) -> dict[str, str]:
+def compose_vendor_references(config: object, candidate_sha: str = "") -> dict[str, str]:
     if not isinstance(config, dict) or not isinstance(config.get("services"), dict):
         raise ValueError("Compose configuration must contain services")
     result: dict[str, str] = {}
@@ -90,8 +94,16 @@ def compose_vendor_references(config: object) -> dict[str, str]:
         reference = service.get("image") if isinstance(service, dict) else None
         if not isinstance(reference, str):
             raise ValueError("required vendor image is missing from Compose")
-        validate_reference(role, reference, "0" * 40)
+        if role in PATCHED_CI_VENDORS and candidate_sha:
+            if not SHA.fullmatch(candidate_sha) or reference != f"pmcloud-{role}:{candidate_sha}":
+                raise ValueError("effective Compose does not use the commit-bound candidate")
+        else:
+            validate_reference(role, reference, "")
         result[role] = reference
+    if candidate_sha:
+        bootstrap = config["services"].get("clamav-database-bootstrap")
+        if not isinstance(bootstrap, dict) or bootstrap.get("image") != result["clamav"]:
+            raise ValueError("ClamAV bootstrap and runtime must use the same candidate")
     return result
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
@@ -280,6 +281,20 @@ def main() -> None:
                 ),
                 None,
             )
+
+        if revision is not None:
+            phase = "private PDF integrity and anonymous access"
+            file_url = f"{API}/documents/{document['id']}/revisions/{revision['id']}/file"
+            download = author.get(file_url)
+            if (
+                download.status_code != 200
+                or download.headers.get("cache-control") != "private, no-store"
+                or hashlib.sha256(download.content).hexdigest() != revision.get("file_sha256")
+            ):
+                raise RuntimeError("the private PDF failed download integrity or cache policy checks")
+            if httpx.get(file_url, timeout=10).status_code != 401:
+                raise RuntimeError("the private PDF endpoint did not reject anonymous access")
+            print("Private PDF download matches its SHA-256 and anonymous access is denied.")
 
         phase = "demo control and implementation"
         controls = checked(
