@@ -183,6 +183,11 @@ test('migration inventory requires project management authority in the selected 
 for (const view of [{ width: 320, theme: 'dark' }, { width: 1280, theme: 'light' }] as const) {
  test(`destination inventory compares unit codes and clears denied results in ${view.theme} at ${view.width}px`, async ({ page }, testInfo) => {
   const state = await fixture(page, false, true);
+  const snapshot = Promise.withResolvers<void>();
+  await page.route('**/api/identity/documents?*', async route => {
+   if (new URL(route.request().url()).searchParams.get('limit') === '50') await snapshot.promise;
+   await route.fallback();
+  });
   const sent: string[] = [];
   page.on('request', request => sent.push(request.url() + (request.postData() ?? '')));
   await page.setViewportSize({ width: view.width, height: 900 });
@@ -191,6 +196,12 @@ for (const view of [{ width: 320, theme: 'dark' }, { width: 1280, theme: 'light'
   await page.getByRole('combobox', { name: 'Organizational unit', exact: true }).selectOption(unit);
   await page.getByRole('tab', { name: /^Move from another/ }).click();
   const panel = page.getByRole('region', { name: 'Check a document inventory' });
+  try {
+   await expect(page.getByRole('status').filter({ hasText: 'Checking document migration access' })).toBeVisible();
+   await expect(panel.getByLabel('Document inventory CSV')).toHaveCount(0);
+  } finally {
+   snapshot.resolve();
+  }
   await expect(page.getByText('Snapshot updated', { exact: false })).toBeVisible();
   const raw = 'source_id,document_code,title,source_revision,source_process\nS1,LAB-1,DEMO Packing checklist,A,PACK\nS2,LAB-2,DEMO Receiving instruction,A,RECEIVE';
   await panel.getByLabel('Document inventory CSV').setInputFiles({ name: 'inventory.csv', mimeType: 'text/csv', buffer: Buffer.from(raw) });
@@ -427,6 +438,7 @@ for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as con
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
   expect((await new AxeBuilder({page}).include('.guide-bulk-pdfs').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations).toEqual([]);
   await bulk.getByRole('button',{name:'Attach matched PDFs'}).press('Enter');
+  await expect(bulk.getByRole('heading',{name:'PDF upload results'})).toBeFocused();
   await expect(bulk.getByRole('alert')).toContainText('Remaining files were kept');
   await expect(bulk.getByText('1 accepted · 1 ready',{exact:true})).toBeVisible();
   expect(state.uploadOrder).toEqual([0,1]);
@@ -523,6 +535,8 @@ for (const view of [{width:320,theme:'dark'}, {width:1280,theme:'light'}] as con
   await own.getByRole('button',{name:/Awaiting review/}).click();
   await expect(own.getByRole('heading',{name:/Review batch/})).toBeFocused();
   await expect(own.getByRole('button',{name:'Record decision'})).toHaveCount(0);
+  await own.getByRole('button',{name:'Back to reviews'}).press('Enter');
+  await expect(own.getByRole('button',{name:/Awaiting review/})).toBeFocused();
   state.reviewer=true;
   await page.reload();
   await page.getByRole('combobox',{name:'Organizational unit',exact:true}).selectOption(unit);

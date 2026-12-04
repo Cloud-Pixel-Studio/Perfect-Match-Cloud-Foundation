@@ -1,4 +1,7 @@
 services:
+  keycloak:
+    image: pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG:?set the CI candidate commit SHA}
+    pull_policy: never
   seaweedfs:
     image: pmcloud-seaweedfs:${PMC_RELEASE_IMAGE_TAG:?set the CI candidate commit SHA}
     pull_policy: never

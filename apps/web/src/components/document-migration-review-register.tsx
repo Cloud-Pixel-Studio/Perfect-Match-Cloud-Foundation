@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   decideMigrationReview, getMigrationReview, listMigrationReviews, reviewLabels, reviewPageSize,
   type ReviewDecision, type ReviewSummary, type ReviewView,
@@ -41,9 +41,17 @@ export function DocumentMigrationReviewRegister({ context, canReview, canReadFil
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const listButton = useRef<HTMLButtonElement>(null);
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const pendingFocus = useRef<"detail" | { rowId: string } | null>(null);
   const drafts = useRef(new Map<string, { choice: typeof choice; note: string; pending: ReviewDecision | null }>());
   const role = canReview ? "reviewer" : "author";
   useEffect(() => () => { request.current?.abort(); onBusy(false); }, [onBusy]);
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (busy || !target) return;
+    pendingFocus.current = null;
+    if (target === "detail") detailHeading.current?.focus();
+    else (rowButtons.current.get(target.rowId) ?? listButton.current)?.focus();
+  }, [busy, selected]);
 
   function showReview(review: ReviewView) {
     setSelected(review);
@@ -51,7 +59,7 @@ export function DocumentMigrationReviewRegister({ context, canReview, canReadFil
       items: current.items.map(item => item.id === review.id ? review : item) });
     if (review.status !== "submitted") {
       drafts.current.delete(review.id);
-      requestAnimationFrame(() => detailHeading.current?.focus());
+      pendingFocus.current = "detail";
     }
   }
 
@@ -96,17 +104,17 @@ export function DocumentMigrationReviewRegister({ context, canReview, canReadFil
       setChoice(draft?.choice ?? "");
       setNote(draft?.note ?? "");
       setPending(draft?.pending ?? null);
-      requestAnimationFrame(() => detailHeading.current?.focus());
+      pendingFocus.current = "detail";
     });
   }
 
   function back(id: string) {
     if (selected?.can_decide) drafts.current.set(id, { choice, note, pending });
+    pendingFocus.current = { rowId: id };
     setSelected(null);
     setPending(null);
     setError("");
     setMessage("");
-    requestAnimationFrame(() => (rowButtons.current.get(id) ?? listButton.current)?.focus());
   }
 
   async function decide(event: FormEvent) {

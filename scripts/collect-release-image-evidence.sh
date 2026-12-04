@@ -30,9 +30,12 @@ read -r seaweedfs_image keycloak_image clamav_image <<< "$vendor_line"
 
 if [[ -n "$candidate_sha" ]]; then
   # The bootstrap container is stopped after its successful one-shot run.
-  for service in seaweedfs clamav clamav-database-bootstrap; do
-    expected_reference=$clamav_image
-    if [[ "$service" == seaweedfs ]]; then expected_reference=$seaweedfs_image; fi
+  for service in seaweedfs keycloak clamav clamav-database-bootstrap; do
+    case "$service" in
+      seaweedfs) expected_reference=$seaweedfs_image ;;
+      keycloak) expected_reference=$keycloak_image ;;
+      clamav|clamav-database-bootstrap) expected_reference=$clamav_image ;;
+    esac
     container=$(docker compose --env-file "$env_file" ps --all -q "$service")
     if [[ ! "$container" =~ ^[a-f0-9]{12,64}$ ]]; then
       echo "Expected exactly one CI container for $service." >&2

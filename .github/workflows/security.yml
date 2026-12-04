@@ -83,6 +83,11 @@ jobs:
           docker image inspect "pmcloud-api:${IMAGE_TAG}" "pmcloud-web:${IMAGE_TAG}" > artifacts/application-images.json
       - name: Build hardened PostgreSQL image
         run: ./scripts/build-test-postgres.sh
+      - name: Build the patched identity provider for disposable CI
+        run: |
+          python3 scripts/check-third-party-image-pins.py
+          docker build --platform linux/amd64 --tag "pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG}" \
+            --file infrastructure/ci/keycloak-sqlite.Dockerfile .
       - name: Build patched storage and antivirus for disposable CI
         run: |
           for component in seaweedfs clamav; do
@@ -159,9 +164,6 @@ jobs:
             --argjson api "$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" or .Severity == "HIGH")] | length' artifacts/trivy-api-image.json)" \
             --argjson web "$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" or .Severity == "HIGH")] | length' artifacts/trivy-web-image.json)" \
             '{api: $api, web: $web}' > artifacts/application-image-gate.json
-      - name: Verify third-party image digest parity before scanning
-        if: always()
-        run: python3 scripts/check-third-party-image-pins.py
       - name: Third-party image scans
         if: always()
         id: third-party-images
@@ -170,10 +172,11 @@ jobs:
             python3 -c 'import json,sys; sys.path.insert(0,"scripts"); from release_image_evidence import compose_vendor_references; json.dump(compose_vendor_references(json.load(sys.stdin),sys.argv[1]),sys.stdout)' "$PMC_RELEASE_IMAGE_TAG" \
             > artifacts/vendor-image-references.json
           seaweedfs_image=$(jq -er '.seaweedfs' artifacts/vendor-image-references.json)
+          keycloak_image=$(jq -er '.keycloak' artifacts/vendor-image-references.json)
           clamav_image=$(jq -er '.clamav' artifacts/vendor-image-references.json)
           trivy image --format json --scanners vuln --output artifacts/trivy-postgres-image.json pmcloud-postgres:local
           trivy image --format json --scanners vuln,secret --output artifacts/trivy-seaweedfs-image.json "$seaweedfs_image"
-          trivy image --format json --scanners vuln --output artifacts/trivy-keycloak-image.json quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+          trivy image --format json --scanners vuln,secret --output artifacts/trivy-keycloak-image.json "$keycloak_image"
           trivy image --format json --scanners vuln,secret --output artifacts/trivy-clamav-image.json "$clamav_image"
           for report in artifacts/trivy-postgres-image.json artifacts/trivy-seaweedfs-image.json artifacts/trivy-keycloak-image.json artifacts/trivy-clamav-image.json; do
             jq -e '.Results | type == "array"' "$report" >/dev/null
@@ -198,7 +201,7 @@ jobs:
           trivy fs --format cyclonedx --output artifacts/sbom-repository.json .
           trivy image --format cyclonedx --output artifacts/sbom-api.json "pmcloud-api:${IMAGE_TAG}"
           trivy image --format cyclonedx --output artifacts/sbom-web.json "pmcloud-web:${IMAGE_TAG}"
-          trivy image --format cyclonedx --output artifacts/sbom-keycloak.json quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+          trivy image --format cyclonedx --output artifacts/sbom-keycloak.json "$(jq -er '.keycloak' artifacts/vendor-image-references.json)"
           trivy image --format cyclonedx --output artifacts/sbom-seaweedfs.json "$(jq -er '.seaweedfs' artifacts/vendor-image-references.json)"
           trivy image --format cyclonedx --output artifacts/sbom-clamav.json "$(jq -er '.clamav' artifacts/vendor-image-references.json)"
           for sbom in artifacts/sbom-*.json; do

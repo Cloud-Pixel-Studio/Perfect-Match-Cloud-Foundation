@@ -92,10 +92,13 @@ class CandidateWorkflowTests(unittest.TestCase):
     def test_keycloak_candidate_matches_integrated_runtime_and_evidence(self):
         candidate = self._candidate_image("KEYCLOAK_PR_IMAGE")
         compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        dockerfile = (ROOT / "infrastructure/ci/keycloak-sqlite.Dockerfile").read_text(encoding="utf-8")
         security = (ROOT / ".github/workflows/security.yml").read_text(encoding="utf-8")
         self.assertIn(f"image: {candidate}\n", compose)
-        self.assertIn(f"--output artifacts/trivy-keycloak-image.json {candidate}\n", security)
-        self.assertIn(f"--output artifacts/sbom-keycloak.json {candidate}\n", security)
+        self.assertIn(f"FROM {candidate} AS keycloak-base\n", dockerfile)
+        self.assertIn('--output artifacts/trivy-keycloak-image.json "$keycloak_image"\n', security)
+        self.assertIn('keycloak_image=$(jq -er \'.keycloak\' artifacts/vendor-image-references.json)', security)
+        self.assertIn('--output artifacts/sbom-keycloak.json "$(jq -er \'.keycloak\' artifacts/vendor-image-references.json)"', security)
 
     def test_pr_reports_reject_malformed_vulnerability_sections(self):
         scan = self._step("Scan resolved candidate digests and record gate on PR")
