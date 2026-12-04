@@ -1,4 +1,4 @@
-name: SeaweedFS package patch evaluation
+name: Patched vendor image evaluation
 
 on:
   pull_request:
@@ -14,8 +14,18 @@ jobs:
   evaluate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: seaweedfs
+            base: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+          - component: clamav
+            base: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
     env:
-      CANDIDATE_IMAGE: pmcloud-seaweedfs-candidate:${{ github.event.pull_request.head.sha || github.sha }}
+      COMPONENT: ${{ matrix.component }}
+      BASE_IMAGE: ${{ matrix.base }}
+      CANDIDATE_IMAGE: pmcloud-${{ matrix.component }}-candidate:${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -25,14 +35,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          docker build --platform linux/amd64 --tag "$CANDIDATE_IMAGE" - <<'DOCKERFILE'
-          FROM chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+          docker build --platform linux/amd64 --build-arg "BASE_IMAGE=$BASE_IMAGE" --tag "$CANDIDATE_IMAGE" - <<'DOCKERFILE'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
           RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 ssl_client
           DOCKERFILE
           docker image inspect "$CANDIDATE_IMAGE" --format '{{.Id}}' > artifacts/candidate-config-id.txt
-          docker run --rm --network none --entrypoint weed "$CANDIDATE_IMAGE" version | tee artifacts/seaweedfs-version.txt
-          docker run --rm --network none --entrypoint apk "$CANDIDATE_IMAGE" info -v \
-            busybox busybox-binsh libcrypto3 libssl3 ssl_client | tee artifacts/seaweedfs-packages.txt
+          docker run --rm --network none --entrypoint apk "$CANDIDATE_IMAGE" list --installed \
+            busybox busybox-binsh libcrypto3 libssl3 ssl_client | tee artifacts/alpine-packages.txt
       - name: Scan the local candidate image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -42,7 +52,7 @@ jobs:
           scanners: vuln
           format: json
           exit-code: '0'
-          output: artifacts/seaweedfs-candidate.json
+          output: artifacts/candidate-scan.json
       - name: Enforce the same release severity threshold on the candidate
         run: |
           set -euo pipefail
@@ -51,18 +61,20 @@ jobs:
           jq -e --arg tag "$CANDIDATE_IMAGE" --arg id "$config_id" '
             .ArtifactName == $tag and .Metadata.ImageID == $id and
             any(.Results[]; .Class == "os-pkgs" and .Type == "alpine" and (.Target | type == "string" and length > 0))
-          ' artifacts/seaweedfs-candidate.json >/dev/null
+          ' artifacts/candidate-scan.json >/dev/null
           python3 scripts/trivy_cve_inventory.py \
-            --report "seaweedfs-candidate-config@$config_id" artifacts/seaweedfs-candidate.json \
-            --output artifacts/seaweedfs-candidate-inventory.json
-          jq -e '.high_or_critical_count == 0' artifacts/seaweedfs-candidate-inventory.json >/dev/null
+            --report "$COMPONENT-candidate-config@$config_id" artifacts/candidate-scan.json \
+            --output artifacts/candidate-inventory.json
+          jq -e '.high_or_critical_count == 0' artifacts/candidate-inventory.json >/dev/null
       - name: Verify authenticated access to private synthetic files
+        if: matrix.component == 'seaweedfs'
         run: |
           set -euo pipefail
           umask 077
           scratch=$(mktemp -d)
           container=''
           trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$scratch"' EXIT
+          docker run --rm --network none --entrypoint weed "$CANDIDATE_IMAGE" version | tee artifacts/seaweedfs-version.txt
           access_key=$(openssl rand -hex 14)
           secret_key=$(openssl rand -hex 32)
           export access_key secret_key
@@ -74,9 +86,13 @@ jobs:
             --mount "type=bind,src=$scratch/identity.json,dst=/etc/seaweedfs/s3.json,readonly" \
             "$CANDIDATE_IMAGE" server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 \
             -master.volumeSizeLimitMB=256 -master.telemetry=false -s3.config=/etc/seaweedfs/s3.json)
-          binding=$(docker port "$container" 8333/tcp)
-          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-          endpoint="http://$binding"
+          storage_endpoint() {
+            local binding
+            binding=$(docker port "$container" 8333/tcp)
+            if [[ ! "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then return 1; fi
+            printf 'http://%s\n' "$binding"
+          }
+          endpoint=$(storage_endpoint)
           signed_request() {
             printf 'user = "%s:%s"\n' "$access_key" "$secret_key" |
               curl --config - --aws-sigv4 'aws:amz:us-east-1:s3' --silent --show-error \
@@ -94,20 +110,81 @@ jobs:
           printf 'Perfect Match QMS synthetic private storage check\n' > "$scratch/source.txt"
           echo 'Creating the synthetic private bucket'
           signed_request --request PUT "$endpoint/qms-synthetic-evidence" --output /dev/null
-          object="$endpoint/qms-synthetic-evidence/document.txt"
+          object_path=/qms-synthetic-evidence/document.txt
+          object="$endpoint$object_path"
           echo 'Writing and reading the synthetic object'
           signed_request --request PUT --data-binary "@$scratch/source.txt" "$object" --output /dev/null
           signed_request "$object" --output "$scratch/download.txt"
           cmp "$scratch/source.txt" "$scratch/download.txt"
           anonymous_status=$(curl --silent --show-error --max-time 5 --output "$scratch/anonymous.txt" --write-out '%{http_code}' "$object")
           [[ "$anonymous_status" == 403 ]]
-          printf '{"signed_write":true,"signed_read_matches":true,"anonymous_read_status":%s}\n' \
+          docker restart "$container" >/dev/null
+          # Docker can allocate a different host port after restart.
+          object="$(storage_endpoint)$object_path"
+          echo 'Reading the same object after a container restart'
+          for attempt in $(seq 1 40); do
+            if signed_request --max-time 5 "$object" --output "$scratch/restarted.txt" 2>/dev/null; then break; fi
+            if [[ "$attempt" == 40 ]]; then
+              docker inspect "$container" --format 'Synthetic SeaweedFS state: {{.State.Status}}, exit: {{.State.ExitCode}}'
+              signed_request --max-time 5 "$object" --output /dev/null || true
+              echo '::error::Synthetic object did not return after restart'
+              exit 1
+            fi
+            sleep 1
+          done
+          cmp "$scratch/source.txt" "$scratch/restarted.txt"
+          printf '{"signed_write":true,"signed_read_matches":true,"anonymous_read_status":%s,"confirmed_object_survived_restart":true}\n' \
             "$anonymous_status" > artifacts/seaweedfs-private-storage-check.json
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        if: matrix.component == 'clamav'
+        with:
+          version: '0.12.10'
+      - name: Verify the application protocol against patched ClamAV
+        if: matrix.component == 'clamav'
+        run: |
+          set -euo pipefail
+          volume=$(docker volume create)
+          container=''
+          trap 'if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi; docker volume rm "$volume" >/dev/null' EXIT
+          docker run --rm --mount "type=volume,source=$volume,target=/var/lib/clamav" \
+            "$CANDIDATE_IMAGE" freshclam --foreground --stdout
+          container=$(docker run -d --publish 127.0.0.1::3310 \
+            --mount "type=volume,source=$volume,target=/var/lib/clamav" "$CANDIDATE_IMAGE")
+          binding=$(docker port "$container" 3310/tcp)
+          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          SCAN_PORT=${binding##*:} uv run --directory apps/api --frozen --no-dev python - <<'PY' | tee artifacts/clamav-protocol-check.json
+          import io
+          import json
+          import os
+          import time
+          from types import SimpleNamespace
+          from unittest.mock import patch
+
+          from pmc_api import antivirus
+
+          settings = SimpleNamespace(
+              clamav_host="127.0.0.1",
+              clamav_port=int(os.environ["SCAN_PORT"]),
+              clamav_timeout_seconds=3,
+              clamav_signature_max_age_seconds=172800,
+          )
+          with patch.object(antivirus, "get_settings", return_value=settings):
+              for _ in range(60):
+                  if antivirus.scanner_is_ready():
+                      break
+                  time.sleep(1)
+              else:
+                  raise SystemExit("ClamAV did not become ready with fresh signatures")
+              payload = io.BytesIO(b"Perfect Match QMS synthetic clean file\n")
+              if antivirus.scan(payload) is not antivirus.ScanVerdict.CLEAN:
+                  raise SystemExit("ClamAV did not return the expected clean verdict")
+          print(json.dumps({"fresh_signatures": True, "private_instream_verdict": "clean"}))
+          PY
       - name: Upload evidence for the candidate
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: seaweedfs-package-candidate-${{ github.run_id }}
+          name: ${{ matrix.component }}-package-candidate-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 30
