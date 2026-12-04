@@ -26,11 +26,11 @@ NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(minutes=1)
 
 
-def fixture():
+def fixture(patched=False):
     inspected, scans = [], []
     for index, role in enumerate(sorted(module.ROLES), 1):
         image_id = "sha256:" + format(index, "064x")
-        if role in {"api", "web"}:
+        if role in {"api", "web"} or patched and role in module.PATCHED_CI_VENDORS:
             reference = f"pmcloud-{role}:{SHA}"
         elif role == "postgres":
             reference = "pmcloud-postgres:local"
@@ -379,6 +379,25 @@ class EvidenceTests(unittest.TestCase):
 
 
 class ComposeCollectorTests(unittest.TestCase):
+    def test_ci_plan_rejects_fallback_old_tags_and_mismatched_bootstrap(self):
+        _, scans = fixture(patched=True)
+        services = {row["role"]: {"image": row["reference"]} for row in scans}
+        services["clamav-database-bootstrap"] = copy.deepcopy(services["clamav"])
+        result = module.compose_vendor_references({"services": services}, SHA)
+        self.assertEqual(result["clamav"], f"pmcloud-clamav:{SHA}")
+        for role, tag in (
+            ("clamav", "pmcloud-clamav:" + "b" * 40),
+            ("seaweedfs", "chrislusf/seaweedfs:4.54@sha256:" + "b" * 64),
+            ("clamav-database-bootstrap", "pmcloud-seaweedfs:" + SHA),
+        ):
+            with self.subTest(role=role):
+                bad = copy.deepcopy(services)
+                bad[role]["image"] = tag
+                with self.assertRaises(ValueError):
+                    module.compose_vendor_references({"services": bad}, SHA)
+        with self.assertRaises(ValueError):
+            module.compose_vendor_references({"services": services})
+
     def test_compose_vendor_plan_requires_pinned_expected_images(self):
         _, scans = fixture()
         services = {row["role"]: {"image": row["reference"]} for row in scans}
@@ -397,13 +416,19 @@ class ComposeCollectorTests(unittest.TestCase):
                 module.compose_vendor_references({"services": bad})
 
     def test_collector_uses_compose_pins_without_persisting_environment_values(self):
+        for patched in (False, True):
+            with self.subTest(patched=patched):
+                self._assert_collector(patched)
+
+    def _assert_collector(self, patched):
         import os
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            images, scans = fixture()
+            images, scans = fixture(patched=patched)
             marker = "synthetic-do-not-persist-environment-value"
             services = {row["role"]: {"image": row["reference"]} for row in scans}
+            services["clamav-database-bootstrap"] = copy.deepcopy(services["clamav"])
             services["api"]["environment"] = {"sensitive": marker}
             for image in images:
                 image["Config"] = {"Env": [marker]}
@@ -426,10 +451,34 @@ class ComposeCollectorTests(unittest.TestCase):
             binary.mkdir()
             docker = binary / "docker"
             docker.write_text(
-                "#!/usr/bin/env python3\nimport sys,pathlib\nname='compose.json' if sys.argv[1]=='compose' else 'images.json'\nprint(pathlib.Path(name).read_text())\n"
+                """#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+containers = {name: format(index, '064x') for index, name in enumerate(('seaweedfs', 'clamav', 'clamav-database-bootstrap'), 1)}
+services = json.loads(Path('compose.json').read_text())['services']
+images = json.loads(Path('images.json').read_text())
+if args[0] == 'compose' and 'config' in args:
+    print(Path('compose.json').read_text())
+elif args[0] == 'compose' and 'ps' in args:
+    print(containers[args[-1]])
+elif args[0] == 'inspect':
+    name = next(name for name, cid in containers.items() if cid == args[-1])
+    if name == 'clamav-database-bootstrap' and Path('mismatch').exists():
+        name = 'seaweedfs'
+    tag = services[name]['image']
+    print(next(row['Id'] for row in images if tag in row.get('RepoTags', [])))
+elif '--format' in args:
+    print(next(row['Id'] for row in images if args[-1] in row.get('RepoTags', [])))
+else:
+    print(Path('images.json').read_text())
+"""
             )
             docker.chmod(0o755)
             process_env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"])
+            process_env["PMC_RELEASE_IMAGE_TAG"] = SHA if patched else ""
             command = [
                 "bash",
                 str(SCRIPTS / "collect-release-image-evidence.sh"),
@@ -446,6 +495,15 @@ class ComposeCollectorTests(unittest.TestCase):
             self.assertEqual(len(result_data["images"]), 6)
             for path in artifacts.iterdir():
                 self.assertNotIn(marker, path.read_text(), path.name)
+            if patched:
+                (root / "mismatch").touch()
+                failed = subprocess.run(
+                    command, cwd=root, env=process_env, capture_output=True, text=True, check=False
+                )
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn("differs from the scanned candidate for clamav-database-bootstrap", failed.stderr)
+                self.assertFalse((artifacts / "release-image-evidence.json").exists())
+                (root / "mismatch").unlink()
             # Failed inspection/planning cannot leave an earlier usable success.
             services["keycloak"]["image"] = "quay.io/keycloak/keycloak:latest"
             (root / "compose.json").write_text(json.dumps({"services": services}))

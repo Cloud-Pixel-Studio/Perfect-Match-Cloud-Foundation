@@ -1,0 +1,10 @@
+services:
+  seaweedfs:
+    image: pmcloud-seaweedfs:${PMC_RELEASE_IMAGE_TAG:?set the CI candidate commit SHA}
+    pull_policy: never
+  clamav-database-bootstrap:
+    image: pmcloud-clamav:${PMC_RELEASE_IMAGE_TAG:?set the CI candidate commit SHA}
+    pull_policy: never
+  clamav:
+    image: pmcloud-clamav:${PMC_RELEASE_IMAGE_TAG:?set the CI candidate commit SHA}
+    pull_policy: never

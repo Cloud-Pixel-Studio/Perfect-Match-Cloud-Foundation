@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed when the third-party security scan targets drift from Compose."""
+"""Require digest pins in the base Compose file and in the Keycloak scan."""
 from __future__ import annotations
 
 import re
@@ -13,6 +13,7 @@ PIN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*@sha256:[0-9a-f]{64}$")
 
 def validate(compose: str, workflow: str) -> list[str]:
     errors = []
+    images = {}
     for service in SERVICES:
         section = re.search(r"^  " + service + r":\s*\n(?P<body>(?:^    .*\n|^\s*\n)*)", compose, re.M)
         if not section:
@@ -26,10 +27,12 @@ def validate(compose: str, workflow: str) -> list[str]:
         if not PIN.fullmatch(image):
             errors.append(f"{service}: image is not digest-pinned")
             continue
-        # Require the expected output artifact and exact digest on the same
-        # executable scanner line. A commented-out or renamed scan is invalid.
-        scan_service = "clamav" if service == "clamav-database-bootstrap" else service
-        expected_output = f"artifacts/trivy-{scan_service}-image.json"
+        images[service] = image
+        # The Alpine derivatives use the effective Compose plan and are checked
+        # against the containers by the release evidence collector.
+        if service != "keycloak":
+            continue
+        expected_output = "artifacts/trivy-keycloak-image.json"
         commands = [
             line.strip()
             for line in workflow.splitlines()
@@ -41,6 +44,9 @@ def validate(compose: str, workflow: str) -> list[str]:
             for line in commands
         ):
             errors.append(f"{service}: security scan does not target Compose digest")
+    if "clamav" in images and "clamav-database-bootstrap" in images:
+        if images["clamav"] != images["clamav-database-bootstrap"]:
+            errors.append("clamav-database-bootstrap: image differs from ClamAV")
     return errors
 
 
@@ -52,7 +58,7 @@ def main() -> int:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    print("Third-party image digests match security scan targets.")
+    print("Base Compose vendor digests and the Keycloak scan pin are valid.")
     return 0
 
 

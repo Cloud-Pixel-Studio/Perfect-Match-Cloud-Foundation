@@ -28,14 +28,19 @@ class PinTests(unittest.TestCase):
         self.assertEqual(module.validate(self.compose, self.workflow), [])
 
     def test_changed_digest_fails(self):
-        changed = self.compose.replace(
-            self.seaweed, self.seaweed.split("@", 1)[0] + "@sha256:" + "a" * 64
-        )
+        changed = re.sub(r"(quay\.io/keycloak/keycloak:[^\s]+@sha256:)[0-9a-f]{64}",
+                         lambda match: match.group(1) + "a" * 64, self.compose)
         self.assertNotEqual(changed, self.compose)
         self.assertIn(
-            "seaweedfs: security scan does not target Compose digest",
+            "keycloak: security scan does not target Compose digest",
             module.validate(changed, self.workflow),
         )
+
+    def test_clamav_bootstrap_cannot_drift_from_runtime(self):
+        changed = re.sub(r"(clamav/clamav:[^\s]+@sha256:)[0-9a-f]{64}",
+                         lambda match: match.group(1) + "a" * 64, self.compose, count=1)
+        self.assertIn("clamav-database-bootstrap: image differs from ClamAV",
+                      module.validate(changed, self.workflow))
 
     def test_unpinned_image_fails(self):
         changed = self.compose.replace(self.seaweed, self.seaweed.split("@", 1)[0])
