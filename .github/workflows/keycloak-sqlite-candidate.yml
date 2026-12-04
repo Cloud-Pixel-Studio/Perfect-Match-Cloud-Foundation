@@ -1,0 +1,92 @@
+name: Keycloak SQLite patch evaluation
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/keycloak-sqlite-candidate.yml
+      - infrastructure/ci/keycloak-sqlite.Dockerfile
+      - scripts/trivy_cve_inventory.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE_IMAGE: pmcloud-keycloak-sqlite-candidate:${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Apply the verified SQLite RPM to the vendor image
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          docker build --platform linux/amd64 --tag "$CANDIDATE_IMAGE" \
+            --file infrastructure/ci/keycloak-sqlite.Dockerfile .
+          docker image inspect "$CANDIDATE_IMAGE" --format '{{.Id}}' > artifacts/candidate-config-id.txt
+      - name: Scan the local Keycloak candidate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.74.0
+          scan-type: image
+          image-ref: ${{ env.CANDIDATE_IMAGE }}
+          scanners: vuln,secret
+          format: json
+          exit-code: '0'
+          output: artifacts/candidate-scan.json
+      - name: Record all residual findings and check the SQLite update
+        run: |
+          set -euo pipefail
+          config_id=$(cat artifacts/candidate-config-id.txt)
+          jq -e --arg tag "$CANDIDATE_IMAGE" --arg id "$config_id" '
+            .ArtifactName == $tag and .Metadata.ImageID == $id and .Metadata.ImageConfig.config.User == "1000" and
+            any(.Results[]; .Class == "os-pkgs" and any(.Packages[]?;
+              .Name == "sqlite-libs" and .Version == "3.34.1" and .Release == "12.el9_9")) and
+            any(.Results[]; .Class == "lang-pkgs" and .Type == "jar")
+          ' artifacts/candidate-scan.json >/dev/null
+          python3 scripts/trivy_cve_inventory.py \
+            --report "keycloak-candidate-config@$config_id" artifacts/candidate-scan.json \
+            --output artifacts/candidate-inventory.json
+          jq -e '[.findings[] | select(.package == "sqlite-libs" or (.severity == "CRITICAL"))] == []' \
+            artifacts/candidate-inventory.json >/dev/null
+          jq -e '[.Results[]?.Secrets[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] == []' \
+            artifacts/candidate-scan.json >/dev/null
+      - name: Verify OIDC discovery, JWKS and administrative sign-in
+        run: |
+          set -euo pipefail
+          KC_BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -hex 32)
+          export KC_BOOTSTRAP_ADMIN_PASSWORD
+          container=$(docker run -d --publish 127.0.0.1::8080 \
+            --env KC_BOOTSTRAP_ADMIN_USERNAME=pmqms-synthetic-admin --env KC_BOOTSTRAP_ADMIN_PASSWORD \
+            "$CANDIDATE_IMAGE" start-dev)
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          binding=$(docker port "$container" 8080/tcp)
+          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          issuer="http://$binding/realms/master"
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 3 "$issuer/.well-known/openid-configuration" > /tmp/discovery.json; then break; fi
+            if [[ "$attempt" == 90 ]]; then echo '::error::Synthetic Keycloak did not complete startup'; exit 1; fi
+            sleep 1
+          done
+          jq -e --arg issuer "$issuer" '.issuer == $issuer and .jwks_uri == ($issuer + "/protocol/openid-connect/certs")' /tmp/discovery.json >/dev/null
+          curl --fail --silent --show-error --max-time 5 "$issuer/protocol/openid-connect/certs" |
+            jq -e 'any(.keys[]; .use == "sig" and (.kid | length > 0))' >/dev/null
+          docker exec "$container" /bin/bash -euc '
+            /opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080 --realm master \
+              --user pmqms-synthetic-admin --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config /tmp/synthetic-kcadm >/dev/null
+            /opt/keycloak/bin/kcadm.sh get realms/master --fields realm --config /tmp/synthetic-kcadm
+          ' | jq -e '.realm == "master"' >/dev/null
+          printf '{"oidc_discovery":true,"jwks":true,"admin_sign_in":true,"production_authorized":false}\n' > artifacts/keycloak-smoke.json
+      - name: Upload the candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: keycloak-sqlite-candidate-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
