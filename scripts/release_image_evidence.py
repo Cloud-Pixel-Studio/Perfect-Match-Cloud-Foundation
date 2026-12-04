@@ -17,7 +17,7 @@ from typing import Any
 from trivy_cve_inventory import inventory
 
 ROLES = {"api", "web", "postgres", "seaweedfs", "keycloak", "clamav"}
-PATCHED_CI_VENDORS = {"seaweedfs", "clamav"}
+PATCHED_CI_VENDORS = {"seaweedfs", "keycloak", "clamav"}
 REPOSITORIES = {
     "seaweedfs": "chrislusf/seaweedfs",
     "keycloak": "quay.io/keycloak/keycloak",

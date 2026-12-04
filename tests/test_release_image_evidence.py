@@ -385,9 +385,12 @@ class ComposeCollectorTests(unittest.TestCase):
         services["clamav-database-bootstrap"] = copy.deepcopy(services["clamav"])
         result = module.compose_vendor_references({"services": services}, SHA)
         self.assertEqual(result["clamav"], f"pmcloud-clamav:{SHA}")
+        self.assertEqual(result["keycloak"], f"pmcloud-keycloak:{SHA}")
         for role, tag in (
             ("clamav", "pmcloud-clamav:" + "b" * 40),
             ("seaweedfs", "chrislusf/seaweedfs:4.54@sha256:" + "b" * 64),
+            ("keycloak", "quay.io/keycloak/keycloak:26.8.2-3@sha256:" + "b" * 64),
+            ("keycloak", "pmcloud-keycloak:" + "b" * 40),
             ("clamav-database-bootstrap", "pmcloud-seaweedfs:" + SHA),
         ):
             with self.subTest(role=role):
@@ -457,7 +460,8 @@ import sys
 from pathlib import Path
 
 args = sys.argv[1:]
-containers = {name: format(index, '064x') for index, name in enumerate(('seaweedfs', 'clamav', 'clamav-database-bootstrap'), 1)}
+roles = ('seaweedfs', 'keycloak', 'clamav', 'clamav-database-bootstrap')
+containers = {name: format(index, '064x') for index, name in enumerate(roles, 1)}
 services = json.loads(Path('compose.json').read_text())['services']
 images = json.loads(Path('images.json').read_text())
 if args[0] == 'compose' and 'config' in args:
@@ -466,7 +470,7 @@ elif args[0] == 'compose' and 'ps' in args:
     print(containers[args[-1]])
 elif args[0] == 'inspect':
     name = next(name for name, cid in containers.items() if cid == args[-1])
-    if name == 'clamav-database-bootstrap' and Path('mismatch').exists():
+    if Path('mismatch-' + name).exists():
         name = 'seaweedfs'
     tag = services[name]['image']
     print(next(row['Id'] for row in images if tag in row.get('RepoTags', [])))
@@ -495,16 +499,23 @@ else:
             self.assertEqual(len(result_data["images"]), 6)
             for path in artifacts.iterdir():
                 self.assertNotIn(marker, path.read_text(), path.name)
+            evidence_path = artifacts / "release-image-evidence.json"
             if patched:
-                (root / "mismatch").touch()
-                failed = subprocess.run(
-                    command, cwd=root, env=process_env, capture_output=True, text=True, check=False
-                )
-                self.assertNotEqual(failed.returncode, 0)
-                self.assertIn("differs from the scanned candidate for clamav-database-bootstrap", failed.stderr)
-                self.assertFalse((artifacts / "release-image-evidence.json").exists())
-                (root / "mismatch").unlink()
+                for service in ("keycloak", "clamav-database-bootstrap"):
+                    with self.subTest(service=service):
+                        evidence_path.write_text(json.dumps(result_data))
+                        marker_path = root / ("mismatch-" + service)
+                        marker_path.touch()
+                        failed = subprocess.run(
+                            command, cwd=root, env=process_env, capture_output=True,
+                            text=True, check=False
+                        )
+                        self.assertNotEqual(failed.returncode, 0)
+                        self.assertIn(f"differs from the scanned candidate for {service}", failed.stderr)
+                        self.assertFalse(evidence_path.exists())
+                        marker_path.unlink()
             # Failed inspection/planning cannot leave an earlier usable success.
+            evidence_path.write_text('{"stale": true}')
             services["keycloak"]["image"] = "quay.io/keycloak/keycloak:latest"
             (root / "compose.json").write_text(json.dumps({"services": services}))
             failed = subprocess.run(

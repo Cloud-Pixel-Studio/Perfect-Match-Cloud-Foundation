@@ -1,8 +1,8 @@
-"""Regression tests for the Compose/Trivy image digest consistency gate."""
+"""Regression tests for Compose vendor digests and the Keycloak build base."""
 
 import importlib.util
-import unittest
 import re
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +17,7 @@ SPEC.loader.exec_module(module)
 class PinTests(unittest.TestCase):
     def setUp(self):
         self.compose = (ROOT / "docker-compose.yml").read_text()
-        self.workflow = (ROOT / ".github/workflows/security.yml").read_text()
+        self.keycloak_dockerfile = (ROOT / "infrastructure/ci/keycloak-sqlite.Dockerfile").read_text()
         match = re.search(
             r"chrislusf/seaweedfs:[^\s]+@sha256:[0-9a-f]{64}", self.compose
         )
@@ -25,38 +25,35 @@ class PinTests(unittest.TestCase):
         self.seaweed = match.group(0)
 
     def test_repository_is_consistent(self):
-        self.assertEqual(module.validate(self.compose, self.workflow), [])
+        self.assertEqual(module.validate(self.compose, self.keycloak_dockerfile), [])
 
     def test_changed_digest_fails(self):
         changed = re.sub(r"(quay\.io/keycloak/keycloak:[^\s]+@sha256:)[0-9a-f]{64}",
                          lambda match: match.group(1) + "a" * 64, self.compose)
         self.assertNotEqual(changed, self.compose)
         self.assertIn(
-            "keycloak: security scan does not target Compose digest",
-            module.validate(changed, self.workflow),
+            "keycloak: patched build base differs from the Compose pin",
+            module.validate(changed, self.keycloak_dockerfile),
         )
 
     def test_clamav_bootstrap_cannot_drift_from_runtime(self):
         changed = re.sub(r"(clamav/clamav:[^\s]+@sha256:)[0-9a-f]{64}",
                          lambda match: match.group(1) + "a" * 64, self.compose, count=1)
         self.assertIn("clamav-database-bootstrap: image differs from ClamAV",
-                      module.validate(changed, self.workflow))
+                      module.validate(changed, self.keycloak_dockerfile))
 
     def test_unpinned_image_fails(self):
         changed = self.compose.replace(self.seaweed, self.seaweed.split("@", 1)[0])
         self.assertNotEqual(changed, self.compose)
         self.assertIn(
             "seaweedfs: image is not digest-pinned",
-            module.validate(changed, self.workflow),
+            module.validate(changed, self.keycloak_dockerfile),
         )
 
-    def test_missing_scan_fails(self):
-        changed = self.workflow.replace(
-            "trivy image --format json --scanners vuln --output artifacts/trivy-keycloak-image.json",
-            "echo disabled",
-        )
+    def test_missing_keycloak_base_fails(self):
+        changed = self.keycloak_dockerfile.replace("AS keycloak-base", "AS other-base")
         self.assertIn(
-            "keycloak: security scan does not target Compose digest",
+            "keycloak: patched build base differs from the Compose pin",
             module.validate(self.compose, changed),
         )
 
