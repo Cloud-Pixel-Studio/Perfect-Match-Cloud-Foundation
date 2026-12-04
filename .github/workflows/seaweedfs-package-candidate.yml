@@ -123,7 +123,7 @@ jobs:
           cmp "$scratch/source.txt" "$scratch/restarted.txt"
           printf '{"signed_write":true,"signed_read_matches":true,"anonymous_read_status":%s,"confirmed_object_survived_restart":true}\n' \
             "$anonymous_status" > artifacts/seaweedfs-private-storage-check.json
-      - uses: astral-sh/setup-uv@d0cc045d04b0bc9d8e69724b79214401e42c43e08
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         if: matrix.component == 'clamav'
         with:
           version: '0.12.10'
