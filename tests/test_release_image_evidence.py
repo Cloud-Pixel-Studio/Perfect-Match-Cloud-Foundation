@@ -80,6 +80,25 @@ class EvidenceTests(unittest.TestCase):
             all(row["identity_kind"] == "docker_configuration_digest" for row in result["images"])
         )
 
+    def test_vendor_ci_evidence_cannot_substitute_for_release_evidence(self):
+        images, scans = fixture(patched=True)
+        scans = [scan for scan in scans if scan["role"] in module.PATCHED_CI_VENDORS]
+        ids = {scan["report"]["Metadata"]["ImageID"] for scan in scans}
+        images = [image for image in images if image["Id"] in ids]
+        evidence = module.build_evidence(images, scans, SHA, "12345", START, NOW, vendor_ci_only=True)
+        self.assertEqual({row["role"] for row in evidence["images"]}, module.PATCHED_CI_VENDORS)
+        self.assertFalse(evidence["production_authorized"])
+        with self.assertRaises(ValueError):
+            build(images, scans)
+
+    def test_vendor_ci_rejects_official_fallback_even_with_valid_report(self):
+        images, scans = fixture()
+        scans = [scan for scan in scans if scan["role"] in module.PATCHED_CI_VENDORS]
+        ids = {scan["report"]["Metadata"]["ImageID"] for scan in scans}
+        images = [image for image in images if image["Id"] in ids]
+        with self.assertRaises(ValueError):
+            module.build_evidence(images, scans, SHA, "12345", START, NOW, vendor_ci_only=True)
+
     def test_high_and_critical_are_counted_without_ignores(self):
         images, scans = fixture()
         scans[0]["report"]["Results"][0]["Vulnerabilities"] = [

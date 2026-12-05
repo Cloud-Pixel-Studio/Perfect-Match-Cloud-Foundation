@@ -189,17 +189,21 @@ def build_evidence(
     run_id: str,
     start: datetime,
     now: datetime,
+    *,
+    vendor_ci_only: bool = False,
 ) -> dict[str, Any]:
     if not SHA.fullmatch(source_sha) or not run_id.isdigit() or int(run_id) <= 0:
         raise ValueError("exact source SHA and workflow run ID required")
     if start > now + timedelta(seconds=30) or now - start > timedelta(hours=1):
         raise ValueError("scan window is invalid or older than one hour")
+    required_roles = PATCHED_CI_VENDORS if vendor_ci_only else ROLES
+    count = len(required_roles)
     if (
         not isinstance(inspected, list)
-        or len(inspected) != 6
+        or len(inspected) != count
         or any(not isinstance(row, dict) for row in inspected)
     ):
-        raise ValueError("inspection must contain exactly six images")
+        raise ValueError(f"inspection must contain exactly {count} images")
     if any(
         not isinstance(row.get("Id"), str)
         or not DIGEST.fullmatch(row["Id"])
@@ -208,17 +212,19 @@ def build_evidence(
         for row in inspected
     ):
         raise ValueError("invalid inspected image ID or platform")
-    if len({row["Id"] for row in inspected}) != 6:
-        raise ValueError("six distinct inspected image IDs required")
+    if len({row["Id"] for row in inspected}) != count:
+        raise ValueError("distinct inspected image IDs required")
     roles = [row.get("role") for row in scans]
-    if len(roles) != 6 or set(roles) != ROLES:
-        raise ValueError("six unique required image roles must be scanned")
-    if len({row["path"] for row in scans}) != 6:
+    if len(roles) != count or set(roles) != required_roles:
+        raise ValueError("all required image roles must be scanned exactly once")
+    if len({row["path"] for row in scans}) != count:
         raise ValueError("scanner report cannot be reused for another image role")
     images, findings, secret_count = [], [], 0
     for scan in sorted(scans, key=lambda row: row["role"]):
         role, reference = scan["role"], scan["reference"]
         validate_reference(role, reference, source_sha)
+        if vendor_ci_only and reference != f"pmcloud-{role}:{source_sha}":
+            raise ValueError("vendor CI requires a locally built image for the exact source")
         identity, secret_total = bind_report(scan["report"], inspected, reference, start, now)
         rows = inventory(scan["report"], reference)
         secret_count += secret_total
@@ -235,7 +241,7 @@ def build_evidence(
             }
         )
     if {row["image_id"] for row in images} != {row["Id"] for row in inspected}:
-        raise ValueError("all six inspected images must be uniquely bound to their roles")
+        raise ValueError("all inspected images must be uniquely bound to their roles")
     return {
         "schema_version": 1,
         "source_sha": source_sha,
@@ -278,6 +284,7 @@ def main() -> int:
     parser.add_argument("--scan-started-at", type=Path, required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--vendor-ci-only", action="store_true")
     parser.add_argument(
         "--report", action="append", nargs=3, required=True, metavar=("ROLE", "REFERENCE", "JSON")
     )
@@ -313,11 +320,15 @@ def main() -> int:
             args.run_id,
             timestamp(args.scan_started_at.read_text().strip()),
             datetime.now(timezone.utc),
+            vendor_ci_only=args.vendor_ci_only,
         )
         payload["inspection_sha256"] = inspection_hash
         write_atomic(args.output, payload)
         # Keep machine evidence in its artifact, never echo scanner-derived data.
-        print("Bound 6 images; details are in release evidence; not production authorization")
+        if args.vendor_ci_only:
+            print("Bound three patched vendor images. Details are in the evidence artifact.")
+        else:
+            print("Bound 6 images; details are in release evidence; not production authorization")
         return 0
     except (OSError, ValueError, TypeError, KeyError):
         # Exception text may contain private paths or scanner-controlled strings.
