@@ -47,5 +47,23 @@ RUN --network=none test -f /opt/keycloak/lib/lib/main/com.google.guava.guava-33.
 COPY --from=guava-download --chown=0:0 --chmod=0644 /guava.jar /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
 USER 1000
 
-# Retain the SQLite-only baseline as the default. CI selects the Guava target explicitly.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS debian-java-evaluation
+RUN apt-get update \
+    && apt-get upgrade --yes --no-install-recommends \
+    && apt-get install --yes --no-install-recommends \
+        ca-certificates=20250419+deb13u1 \
+        openjdk-21-jre-headless=21.0.13.1+2-1~deb13u1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --no-create-home --uid 1000 --gid 0 --home-dir /opt/keycloak --shell /usr/sbin/nologin keycloak
+# Import only the application, so the JVM and trust stores are provided by Debian packages.
+COPY --from=guava-evaluation /opt/keycloak /opt/keycloak
+WORKDIR /opt/keycloak
+ENV KC_RUN_IN_CONTAINER=true KC_HEALTH_ENABLED=true
+USER 1000
+EXPOSE 8080 8443 9000
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
+HEALTHCHECK --interval=8s --timeout=5s --start-period=30s --retries=24 \
+    CMD ["/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3; grep -q '200 OK' <&3"]
+
+# Retain the SQLite-only baseline as the default. CI selects the candidate explicitly.
 FROM sqlite-runtime AS sqlite-default
