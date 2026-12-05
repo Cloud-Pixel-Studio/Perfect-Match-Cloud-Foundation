@@ -47,5 +47,20 @@ RUN --network=none test -f /opt/keycloak/lib/lib/main/com.google.guava.guava-33.
 COPY --from=guava-download --chown=0:0 --chmod=0644 /guava.jar /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
 USER 1000
 
-# Retain the SQLite-only baseline as the default. CI selects the Guava target explicitly.
+FROM amazoncorretto:21-al2023-headless@sha256:ffc954d9f2bb0d7d3d1ff01ad420ec3f4d44334275b6e39002f60f365bf7e1a8 AS corretto-evaluation
+RUN dnf upgrade -y --releasever=2023.12.20261204 \
+    && dnf clean all \
+    && ! getent passwd 1000 \
+    && printf '%s\n' 'keycloak:x:1000:0:Keycloak:/opt/keycloak:/sbin/nologin' >> /etc/passwd
+# Import only the application. The JVM, trust stores and system libraries come from signed AL2023 packages.
+COPY --from=guava-evaluation /opt/keycloak /opt/keycloak
+WORKDIR /opt/keycloak
+ENV KC_RUN_IN_CONTAINER=true KC_HEALTH_ENABLED=true
+USER 1000
+EXPOSE 8080 8443 9000
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
+HEALTHCHECK --interval=8s --timeout=5s --start-period=30s --retries=24 \
+    CMD ["/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3; grep -q '200 OK' <&3"]
+
+# Retain the SQLite-only baseline as the default. CI selects the candidate explicitly.
 FROM sqlite-runtime AS sqlite-default

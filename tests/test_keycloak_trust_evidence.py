@@ -71,7 +71,7 @@ class KeycloakTrustEvidenceTests(unittest.TestCase):
             ):
                 evidence.inspect_certificates(bundle)
 
-    def test_workflows_explicitly_select_the_guava_candidate(self):
+    def test_workflows_select_same_explicit_target_and_require_a_clean_scan(self):
         root = Path(__file__).resolve().parents[1]
         recipe = (root / "infrastructure/ci/keycloak-sqlite.Dockerfile").read_text()
         workflow = (
@@ -82,9 +82,11 @@ class KeycloakTrustEvidenceTests(unittest.TestCase):
         )
         integrated = (root / ".github/workflows/security.yml").read_text()
         for ci in (workflow, integrated):
-            self.assertIn("--target guava-evaluation", ci)
+            self.assertIn("--target corretto-evaluation", ci)
             self.assertIn("collect-keycloak-trust-evidence.sh", ci)
         self.assertIn("docker inspect --format '{{.Image}}'", workflow)
+        self.assertIn(".high_or_critical_count == 0", workflow)
+        self.assertIn(".high_or_critical_count == 0", integrated)
 
     def test_refuses_trust_evidence_from_an_image_other_than_the_scanned_image(self):
         collector = (

@@ -86,7 +86,7 @@ jobs:
       - name: Build the patched identity provider for disposable CI
         run: |
           python3 scripts/check-third-party-image-pins.py
-          docker build --platform linux/amd64 --target guava-evaluation --tag "pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG}" \
+          docker build --platform linux/amd64 --target corretto-evaluation --tag "pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG}" \
             --file infrastructure/ci/keycloak-sqlite.Dockerfile .
       - name: Build patched storage and antivirus for disposable CI
         run: |
@@ -196,7 +196,10 @@ jobs:
       - name: Check Keycloak trust stores in the disposable runtime
         if: always() && steps.runtime.outcome == 'success'
         run: |
-          jq -e '([.Results[] | select(.Class == "lang-pkgs" and .Type == "jar") | .Packages[]? |
+          jq -e '.Metadata.OS.Family == "amazon" and
+            ([.Results[] | select(.Class == "os-pkgs") | .Packages[]? |
+              select(.Name == "java-21-amazon-corretto-headless") | .Version + "-" + .Release] == ["21.0.13.1.2-1.amzn2023.1"]) and
+            ([.Results[] | select(.Class == "lang-pkgs" and .Type == "jar") | .Packages[]? |
             select(.Name == "com.google.guava:guava") | .Version] == ["33.7.2-jre"])' \
             artifacts/trivy-keycloak-image.json >/dev/null
           keycloak_container=$(docker compose --env-file "${RUNNER_TEMP}/pmcloud/dev.env" ps -q keycloak)
