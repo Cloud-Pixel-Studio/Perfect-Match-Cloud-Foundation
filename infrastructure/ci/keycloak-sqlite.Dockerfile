@@ -21,7 +21,7 @@ RUN --network=none set -eu; \
     done < /tmp/files-before > /tmp/removed-sqlite-paths
 USER 1000
 
-FROM keycloak-base
+FROM keycloak-base AS sqlite-runtime
 USER 0
 COPY --from=rpm-update /patched/ /
 RUN --network=none --mount=type=bind,from=rpm-update,source=/tmp/removed-sqlite-paths,target=/tmp/removed-sqlite-paths \
@@ -34,3 +34,18 @@ USER 1000
 ENV KC_HEALTH_ENABLED=true
 HEALTHCHECK --interval=8s --timeout=5s --start-period=30s --retries=24 \
     CMD ["/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3; grep -q '200 OK' <&3"]
+
+FROM scratch AS guava-download
+ADD --checksum=sha256:b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c https://repo.maven.apache.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar /guava.jar
+USER 1000
+
+FROM sqlite-runtime AS guava-evaluation
+USER 0
+# Quarkus's fast-jar classpath refers to this vendor path. The JAR metadata records 33.7.2-jre.
+RUN --network=none test -f /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar && \
+    test ! -L /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
+COPY --from=guava-download --chown=0:0 --chmod=0644 /guava.jar /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
+USER 1000
+
+# Retain the SQLite-only baseline as the default. CI selects the Guava target explicitly.
+FROM sqlite-runtime AS sqlite-default

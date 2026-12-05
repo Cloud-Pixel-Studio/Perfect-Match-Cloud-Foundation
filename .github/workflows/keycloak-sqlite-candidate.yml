@@ -1,11 +1,14 @@
-name: Keycloak SQLite patch evaluation
+name: Keycloak Guava and trust store evaluation
 
 on:
   pull_request:
     paths:
       - .github/workflows/keycloak-sqlite-candidate.yml
       - infrastructure/ci/keycloak-sqlite.Dockerfile
+      - scripts/collect-keycloak-trust-evidence.sh
+      - scripts/keycloak_trust_evidence.py
       - scripts/trivy_cve_inventory.py
+      - tests/test_keycloak_trust_evidence.py
   workflow_dispatch:
 
 permissions:
@@ -16,17 +19,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      CANDIDATE_IMAGE: pmcloud-keycloak-sqlite-candidate:${{ github.event.pull_request.head.sha || github.sha }}
+      CANDIDATE_IMAGE: pmcloud-keycloak-guava-candidate:${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Apply the verified SQLite RPM to the vendor image
+      - name: Build the isolated SQLite and Guava candidate
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          docker build --platform linux/amd64 --tag "$CANDIDATE_IMAGE" \
+          docker build --platform linux/amd64 --target guava-evaluation --tag "$CANDIDATE_IMAGE" \
             --file infrastructure/ci/keycloak-sqlite.Dockerfile .
           docker image inspect "$CANDIDATE_IMAGE" --format '{{.Id}}' > artifacts/candidate-config-id.txt
       - name: Scan the local Keycloak candidate
@@ -39,7 +42,7 @@ jobs:
           format: json
           exit-code: '0'
           output: artifacts/candidate-scan.json
-      - name: Record all residual findings and check the SQLite update
+      - name: Record all residual findings and verify patched package versions
         run: |
           set -euo pipefail
           config_id=$(cat artifacts/candidate-config-id.txt)
@@ -47,12 +50,13 @@ jobs:
             .ArtifactName == $tag and .Metadata.ImageID == $id and .Metadata.ImageConfig.config.User == "1000" and
             any(.Results[]; .Class == "os-pkgs" and any(.Packages[]?;
               .Name == "sqlite-libs" and .Version == "3.34.1" and .Release == "12.el9_9")) and
-            any(.Results[]; .Class == "lang-pkgs" and .Type == "jar")
+            ([.Results[] | select(.Class == "lang-pkgs" and .Type == "jar") | .Packages[]? |
+              select(.Name == "com.google.guava:guava") | .Version] == ["33.7.2-jre"])
           ' artifacts/candidate-scan.json >/dev/null
           python3 scripts/trivy_cve_inventory.py \
             --report "keycloak-candidate-config@$config_id" artifacts/candidate-scan.json \
             --output artifacts/candidate-inventory.json
-          jq -e '[.findings[] | select(.package == "sqlite-libs" or (.severity == "CRITICAL"))] == []' \
+          jq -e '[.findings[] | select(.package == "sqlite-libs" or .package == "com.google.guava:guava" or .severity == "CRITICAL")] == []' \
             artifacts/candidate-inventory.json >/dev/null
           jq -e '[.Results[]?.Secrets[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] == []' \
             artifacts/candidate-scan.json >/dev/null
@@ -63,8 +67,11 @@ jobs:
           export KC_BOOTSTRAP_ADMIN_PASSWORD
           container=$(docker run -d --publish 127.0.0.1::8080 \
             --env KC_BOOTSTRAP_ADMIN_USERNAME=pmqms-synthetic-admin --env KC_BOOTSTRAP_ADMIN_PASSWORD \
+            --env JAVA_OPTS_APPEND=-Xlog:class+load=info:file=/tmp/pmqms-class-load.log \
             "$CANDIDATE_IMAGE" start-dev)
           trap 'docker rm -f "$container" >/dev/null' EXIT
+          config_id=$(cat artifacts/candidate-config-id.txt)
+          test "$(docker inspect --format '{{.Image}}' "$container")" = "$config_id"
           binding=$(docker port "$container" 8080/tcp)
           [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           issuer="http://$binding/realms/master"
@@ -86,12 +93,23 @@ jobs:
             if [[ "$attempt" == 20 ]]; then echo '::error::Keycloak readiness probe failed'; exit 1; fi
             sleep 1
           done
-          printf '{"oidc_discovery":true,"jwks":true,"admin_sign_in":true,"healthcheck":true,"production_authorized":false}\n' > artifacts/keycloak-smoke.json
+          docker exec "$container" /bin/bash -euc '
+            jar=/opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
+            test "$(sha256sum < "$jar" | cut -d " " -f1)" = b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c
+            grep -F "source: file:$jar" /tmp/pmqms-class-load.log | grep -q "com.google.common."
+          '
+          jq -n --arg image_id "$config_id" '{image_id:$image_id,oidc_discovery:true,jwks:true,admin_sign_in:true,healthcheck:true,patched_guava_loaded:true,production_authorized:false}' > artifacts/keycloak-smoke.json
+          ./scripts/collect-keycloak-trust-evidence.sh "$container" "$config_id" artifacts/keycloak-trust-evidence.json
+          jq -er '[.Results[] | select(.Class == "os-pkgs") | .Packages[]? |
+            select(.Name == "ca-certificates" and (.Version | type == "string") and (.Release | type == "string")) |
+            "\(.Name)-\(.Version)-\(.Release)"] |
+            if length == 1 then .[0] else error("Expected one ca-certificates RPM") end
+          ' artifacts/candidate-scan.json > artifacts/ca-certificates-rpm.txt
       - name: Upload the candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: keycloak-sqlite-candidate-${{ github.run_id }}
+          name: keycloak-guava-candidate-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 30
