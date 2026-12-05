@@ -111,7 +111,11 @@ jobs:
             keytool -list -rfc -cacerts -storepass changeit
           ' > /tmp/pmqms-keycloak-java-roots.pem
           docker exec "$container" cat /etc/pki/tls/certs/ca-bundle.crt > /tmp/pmqms-keycloak-system-roots.pem
-          docker exec "$container" rpm -q ca-certificates > artifacts/ca-certificates-rpm.txt
+          jq -er '[.Results[] | select(.Class == "os-pkgs") | .Packages[]? |
+            select(.Name == "ca-certificates" and (.Version | type == "string") and (.Release | type == "string")) |
+            "\(.Name)-\(.Version)-\(.Release)"] |
+            if length == 1 then .[0] else error("Expected one ca-certificates RPM") end
+          ' artifacts/candidate-scan.json > artifacts/ca-certificates-rpm.txt
           python3 scripts/keycloak_trust_evidence.py --image-id "$config_id" \
             --java-store /tmp/pmqms-keycloak-java-roots.pem --system-bundle /tmp/pmqms-keycloak-system-roots.pem \
             --output artifacts/keycloak-trust-evidence.json
