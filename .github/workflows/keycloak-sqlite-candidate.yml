@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/keycloak-sqlite-candidate.yml
       - infrastructure/ci/keycloak-sqlite.Dockerfile
+      - scripts/collect-keycloak-trust-evidence.sh
       - scripts/keycloak_trust_evidence.py
       - scripts/trivy_cve_inventory.py
       - tests/test_keycloak_trust_evidence.py
@@ -98,27 +99,12 @@ jobs:
             grep -F "source: file:$jar" /tmp/pmqms-class-load.log | grep -q "com.google.common."
           '
           jq -n --arg image_id "$config_id" '{image_id:$image_id,oidc_discovery:true,jwks:true,admin_sign_in:true,healthcheck:true,patched_guava_loaded:true,production_authorized:false}' > artifacts/keycloak-smoke.json
-          docker exec "$container" /bin/bash -euc '
-            test -z "${KC_TRUSTSTORE_PATHS:-}"
-            test ! -d /opt/keycloak/conf/truststores || test -z "$(ls -A /opt/keycloak/conf/truststores)"
-            test ! -e /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-            test ! -e /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
-            if grep -azq -- "-Djavax.net.ssl.trustStore" /proc/1/cmdline; then exit 1; fi
-            java_binary=$(readlink -f "$(command -v java)")
-            java_security="${java_binary%/bin/java}/lib/security"
-            test ! -e "$java_security/jssecacerts"
-            test "$(readlink -f "$java_security/cacerts")" = /etc/pki/ca-trust/extracted/java/cacerts
-            keytool -list -rfc -cacerts -storepass changeit
-          ' > /tmp/pmqms-keycloak-java-roots.pem
-          docker exec "$container" cat /etc/pki/tls/certs/ca-bundle.crt > /tmp/pmqms-keycloak-system-roots.pem
+          ./scripts/collect-keycloak-trust-evidence.sh "$container" "$config_id" artifacts/keycloak-trust-evidence.json
           jq -er '[.Results[] | select(.Class == "os-pkgs") | .Packages[]? |
             select(.Name == "ca-certificates" and (.Version | type == "string") and (.Release | type == "string")) |
             "\(.Name)-\(.Version)-\(.Release)"] |
             if length == 1 then .[0] else error("Expected one ca-certificates RPM") end
           ' artifacts/candidate-scan.json > artifacts/ca-certificates-rpm.txt
-          python3 scripts/keycloak_trust_evidence.py --image-id "$config_id" \
-            --java-store /tmp/pmqms-keycloak-java-roots.pem --system-bundle /tmp/pmqms-keycloak-system-roots.pem \
-            --output artifacts/keycloak-trust-evidence.json
       - name: Upload the candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

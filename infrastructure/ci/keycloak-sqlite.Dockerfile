@@ -47,5 +47,5 @@ RUN --network=none test -f /opt/keycloak/lib/lib/main/com.google.guava.guava-33.
 COPY --from=guava-download --chown=0:0 --chmod=0644 /guava.jar /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
 USER 1000
 
-# Keep the default used by integrated release CI on the previously verified SQLite candidate.
+# Retain the SQLite-only baseline as the default. CI selects the Guava target explicitly.
 FROM sqlite-runtime AS sqlite-default

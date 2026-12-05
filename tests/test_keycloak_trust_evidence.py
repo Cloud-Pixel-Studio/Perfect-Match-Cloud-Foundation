@@ -1,4 +1,5 @@
 import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
@@ -70,7 +71,7 @@ class KeycloakTrustEvidenceTests(unittest.TestCase):
             ):
                 evidence.inspect_certificates(bundle)
 
-    def test_integrated_build_keeps_the_sqlite_only_default(self):
+    def test_workflows_explicitly_select_the_guava_candidate(self):
         root = Path(__file__).resolve().parents[1]
         recipe = (root / "infrastructure/ci/keycloak-sqlite.Dockerfile").read_text()
         workflow = (
@@ -79,6 +80,32 @@ class KeycloakTrustEvidenceTests(unittest.TestCase):
         self.assertTrue(
             recipe.rstrip().endswith("FROM sqlite-runtime AS sqlite-default")
         )
-        self.assertIn("--target guava-evaluation", workflow)
+        integrated = (root / ".github/workflows/security.yml").read_text()
+        for ci in (workflow, integrated):
+            self.assertIn("--target guava-evaluation", ci)
+            self.assertIn("collect-keycloak-trust-evidence.sh", ci)
         self.assertIn("docker inspect --format '{{.Image}}'", workflow)
-        self.assertIn('--image-id "$config_id"', workflow)
+
+    def test_refuses_trust_evidence_from_an_image_other_than_the_scanned_image(self):
+        collector = (
+            Path(__file__).resolve().parents[1]
+            / "scripts/collect-keycloak-trust-evidence.sh"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            output = folder / "evidence.json"
+            output.write_text('{"verification_passed":true}')
+            docker = folder / "docker"
+            docker.write_text(
+                "#!/bin/sh\n[ \"$1\" = inspect ] || exit 90\nprintf 'sha256:%064d\\n' 1\n"
+            )
+            docker.chmod(0o700)
+            result = subprocess.run(  # noqa: S603
+                [str(collector), "a" * 64, "sha256:" + "0" * 64, str(output)],
+                capture_output=True,
+                env={**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"},
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"does not match the scanned image", result.stderr)
+            self.assertFalse(output.exists())

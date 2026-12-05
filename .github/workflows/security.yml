@@ -86,7 +86,7 @@ jobs:
       - name: Build the patched identity provider for disposable CI
         run: |
           python3 scripts/check-third-party-image-pins.py
-          docker build --platform linux/amd64 --tag "pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG}" \
+          docker build --platform linux/amd64 --target guava-evaluation --tag "pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG}" \
             --file infrastructure/ci/keycloak-sqlite.Dockerfile .
       - name: Build patched storage and antivirus for disposable CI
         run: |
@@ -193,6 +193,15 @@ jobs:
         env:
           IMAGE_TAG: ${{ github.event.pull_request.head.sha || github.sha }}
         run: ./scripts/collect-release-image-evidence.sh "${RUNNER_TEMP}/pmcloud/dev.env" "$IMAGE_TAG" "${{ github.run_id }}"
+      - name: Check Keycloak trust stores in the disposable runtime
+        if: always() && steps.runtime.outcome == 'success'
+        run: |
+          jq -e '([.Results[] | select(.Class == "lang-pkgs" and .Type == "jar") | .Packages[]? |
+            select(.Name == "com.google.guava:guava") | .Version] == ["33.7.2-jre"])' \
+            artifacts/trivy-keycloak-image.json >/dev/null
+          keycloak_container=$(docker compose --env-file "${RUNNER_TEMP}/pmcloud/dev.env" ps -q keycloak)
+          config_id=$(jq -er '.images[] | select(.role == "keycloak") | .image_id' artifacts/release-image-evidence.json)
+          ./scripts/collect-keycloak-trust-evidence.sh "$keycloak_container" "$config_id" artifacts/keycloak-trust-evidence.json
       - name: Generate and validate CycloneDX SBOMs
         if: always()
         env:
