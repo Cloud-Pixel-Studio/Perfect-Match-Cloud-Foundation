@@ -20,9 +20,11 @@ fi
 
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
-# Variables in this snippet are evaluated by the Bash process inside the container.
+# Keep JVM diagnostic logging out of the keytool PEM stream. The running JVM's
+# trust store selection is checked separately through its own command line.
+# Variables in the snippet are evaluated by the Bash process inside the container.
 # shellcheck disable=SC2016
-docker exec "$container" /bin/bash -euc '
+docker exec --env JAVA_TOOL_OPTIONS= "$container" /bin/bash -euc '
   test -z "${KC_TRUSTSTORE_PATHS:-}"
   if test -e /opt/keycloak/conf/truststores; then
     entries=$(ls -A /opt/keycloak/conf/truststores)
