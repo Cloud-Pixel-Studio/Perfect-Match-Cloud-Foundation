@@ -81,8 +81,11 @@ class KeycloakTrustEvidenceTests(unittest.TestCase):
             recipe.rstrip().endswith("FROM sqlite-runtime AS sqlite-default")
         )
         integrated = (root / ".github/workflows/security.yml").read_text()
+        builder = (root / "scripts/build-ci-vendor-images.sh").read_text()
+        self.assertIn("--target corretto-evaluation", workflow)
+        self.assertIn("--target corretto-evaluation", builder)
+        self.assertIn('build-ci-vendor-images.sh "$PMC_RELEASE_IMAGE_TAG"', integrated)
         for ci in (workflow, integrated):
-            self.assertIn("--target corretto-evaluation", ci)
             self.assertIn("collect-keycloak-trust-evidence.sh", ci)
         self.assertIn("docker inspect --format '{{.Image}}'", workflow)
         self.assertIn(".high_or_critical_count == 0", workflow)

@@ -21,8 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      KEYCLOAK_PR_IMAGE: quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
-      SEAWEEDFS_PR_IMAGE: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+      PMC_RELEASE_IMAGE_TAG: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Validate candidate references
         if: github.event_name == 'workflow_dispatch'
@@ -40,61 +39,58 @@ jobs:
           [[ "$KEYCLOAK_IMAGE" == quay.io/keycloak/keycloak:* ]] || { echo "::error::Unexpected Keycloak registry"; exit 1; }
           [[ "$SEAWEEDFS_IMAGE" == chrislusf/seaweedfs:* ]] || { echo "::error::Unexpected SeaweedFS registry"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Pull digest-pinned official candidate images on PR
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build the same patched vendor images as Foundation security
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          mkdir -p artifacts
-          docker pull "$KEYCLOAK_PR_IMAGE"
-          docker pull "$SEAWEEDFS_PR_IMAGE"
-          docker image inspect "$KEYCLOAK_PR_IMAGE" --format '{{json .RepoDigests}}' > artifacts/keycloak-resolved-digests.json
-          docker image inspect "$SEAWEEDFS_PR_IMAGE" --format '{{json .RepoDigests}}' > artifacts/seaweedfs-resolved-digests.json
-          jq -e 'type == "array" and length > 0 and all(test("@sha256:[0-9a-f]{64}$"))' artifacts/keycloak-resolved-digests.json >/dev/null
-          jq -e 'type == "array" and length > 0 and all(test("@sha256:[0-9a-f]{64}$"))' artifacts/seaweedfs-resolved-digests.json >/dev/null
-      - name: Install pinned Trivy for PR candidate scans
+          mkdir -p artifacts "$RUNNER_TEMP/pmcloud-vendor-scans"
+          ./scripts/build-ci-vendor-images.sh "$PMC_RELEASE_IMAGE_TAG"
+          docker image inspect "pmcloud-keycloak:$PMC_RELEASE_IMAGE_TAG" "pmcloud-seaweedfs:$PMC_RELEASE_IMAGE_TAG" "pmcloud-clamav:$PMC_RELEASE_IMAGE_TAG" |
+            jq '[.[] | {Id, Os, Architecture, RepoTags, RepoDigests}]' > artifacts/pr-scanned-images.json
+          date -u +'%Y-%m-%dT%H:%M:%SZ' > artifacts/pr-image-scan-started-at.txt
+      - name: Scan the patched Keycloak candidate on PR
         if: github.event_name == 'pull_request'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
           version: v0.74.0
           scan-type: image
-          image-ref: ${{ env.KEYCLOAK_PR_IMAGE }}
-          scanners: vuln
+          image-ref: pmcloud-keycloak:${{ env.PMC_RELEASE_IMAGE_TAG }}
+          scanners: vuln,secret
           format: json
           exit-code: '0'
-          output: artifacts/keycloak-pr-bootstrap.json
-      - name: Scan resolved candidate digests and record gate on PR
+          output: ${{ runner.temp }}/pmcloud-vendor-scans/keycloak.json
+      - name: Scan patched storage and antivirus and bind all PR candidate evidence
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          # Never select an arbitrary RepoDigests entry: require exactly one
-          # digest for the expected registry/repository before scanning.
-          KEYCLOAK_DIGEST="$(jq -er '[.[] | select(startswith("quay.io/keycloak/keycloak@sha256:"))] | if length == 1 then .[0] else error("Expected exactly one Keycloak digest") end' artifacts/keycloak-resolved-digests.json)"
-          SEAWEEDFS_DIGEST="$(jq -er '[.[] | select(startswith("chrislusf/seaweedfs@sha256:"))] | if length == 1 then .[0] else error("Expected exactly one SeaweedFS digest") end' artifacts/seaweedfs-resolved-digests.json)"
-          if [[ "$KEYCLOAK_DIGEST" != "${KEYCLOAK_PR_IMAGE%%:*}@${KEYCLOAK_PR_IMAGE##*@}" ||
-                "$SEAWEEDFS_DIGEST" != "${SEAWEEDFS_PR_IMAGE%%:*}@${SEAWEEDFS_PR_IMAGE##*@}" ]]; then
-            echo '::error::Resolved vendor image does not match its pinned digest'
-            exit 1
-          fi
-          trivy image --format json --scanners vuln --output artifacts/keycloak-pr-candidate.json "$KEYCLOAK_DIGEST"
-          trivy image --format json --scanners vuln --output artifacts/seaweedfs-pr-candidate.json "$SEAWEEDFS_DIGEST"
-          for report in artifacts/keycloak-pr-candidate.json artifacts/seaweedfs-pr-candidate.json; do
-            jq -e '
-              ((.Results | type == "array") and (.Results | length > 0)) and
-              all(.Results[]; (type == "object") and
-                (if .Vulnerabilities == null then true
-                 elif (.Vulnerabilities | type) == "array" then
-                   all(.Vulnerabilities[]; (type == "object") and
-                     (.Severity | IN("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL")))
-                 else false end))
-            ' "$report" >/dev/null
+          scan_dir="$RUNNER_TEMP/pmcloud-vendor-scans"
+          for role in seaweedfs clamav; do
+            trivy image --image-src docker --format json --scanners vuln,secret \
+              --output "$scan_dir/$role.json" "pmcloud-$role:$PMC_RELEASE_IMAGE_TAG"
           done
-          jq -n \
-            --arg keycloak_image "$KEYCLOAK_DIGEST" \
-            --arg seaweedfs_image "$SEAWEEDFS_DIGEST" \
-            --argjson keycloak "$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length' artifacts/keycloak-pr-candidate.json)" \
-            --argjson seaweedfs "$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length' artifacts/seaweedfs-pr-candidate.json)" \
-            '{images: {keycloak: $keycloak_image, seaweedfs: $seaweedfs_image}, high_or_critical: {keycloak: $keycloak, seaweedfs: $seaweedfs}}' > artifacts/pr-candidate-gate.json
-          cat artifacts/pr-candidate-gate.json
+          # Preserve finding metadata while excluding matched values and source snippets from artifacts.
+          for role in keycloak seaweedfs clamav; do
+            jq -e '
+              .Results |= map(
+                if .Secrets == null then .
+                elif (.Secrets | type) == "array" then
+                  .Secrets |= map({Severity, RuleID, Category, StartLine, EndLine})
+                else error("Invalid secret findings section") end)
+            ' "$scan_dir/$role.json" > "$scan_dir/$role-sanitized.json"
+            mv "$scan_dir/$role-sanitized.json" "artifacts/$role-pr-candidate.json"
+          done
+          python3 scripts/release_image_evidence.py --vendor-ci-only \
+            --inspection artifacts/pr-scanned-images.json --scan-started-at artifacts/pr-image-scan-started-at.txt \
+            --source-sha "$PMC_RELEASE_IMAGE_TAG" --run-id "$GITHUB_RUN_ID" \
+            --report keycloak "pmcloud-keycloak:$PMC_RELEASE_IMAGE_TAG" artifacts/keycloak-pr-candidate.json \
+            --report seaweedfs "pmcloud-seaweedfs:$PMC_RELEASE_IMAGE_TAG" artifacts/seaweedfs-pr-candidate.json \
+            --report clamav "pmcloud-clamav:$PMC_RELEASE_IMAGE_TAG" artifacts/clamav-pr-candidate.json \
+            --output artifacts/pr-candidate-gate.json
       - name: Upload PR candidate evidence
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -110,10 +106,14 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          jq -e '
-            (.high_or_critical | type == "object") and
-            ((.high_or_critical.keycloak | type) == "number" and .high_or_critical.keycloak == 0) and
-            ((.high_or_critical.seaweedfs | type) == "number" and .high_or_critical.seaweedfs == 0)
+          jq -e --arg sha "$PMC_RELEASE_IMAGE_TAG" --arg run "$GITHUB_RUN_ID" '
+            .source_sha == $sha and .workflow_run_id == $run and
+            .integrity_verified == true and .production_authorized == false and
+            .high_or_critical_count == 0 and .secret_high_or_critical_count == 0 and
+            ([.images[].role] | sort) == ["clamav", "keycloak", "seaweedfs"] and
+            all(.images[]; .reference == ("pmcloud-" + .role + ":" + $sha) and
+              .registry_reference == null and .platform.os == "linux" and .platform.architecture == "amd64" and
+              .high_or_critical == 0 and .secret_high_or_critical == 0)
           ' artifacts/pr-candidate-gate.json >/dev/null
       - name: Prepare candidate scan artifacts
         if: github.event_name == 'workflow_dispatch'

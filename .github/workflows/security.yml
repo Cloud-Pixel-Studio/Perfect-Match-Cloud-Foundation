@@ -83,18 +83,8 @@ jobs:
           docker image inspect "pmcloud-api:${IMAGE_TAG}" "pmcloud-web:${IMAGE_TAG}" > artifacts/application-images.json
       - name: Build hardened PostgreSQL image
         run: ./scripts/build-test-postgres.sh
-      - name: Build the patched identity provider for disposable CI
-        run: |
-          python3 scripts/check-third-party-image-pins.py
-          docker build --platform linux/amd64 --target corretto-evaluation --tag "pmcloud-keycloak:${PMC_RELEASE_IMAGE_TAG}" \
-            --file infrastructure/ci/keycloak-sqlite.Dockerfile .
-      - name: Build patched storage and antivirus for disposable CI
-        run: |
-          for component in seaweedfs clamav; do
-            docker build --platform linux/amd64 --target "$component" \
-              --tag "pmcloud-${component}:${PMC_RELEASE_IMAGE_TAG}" \
-              --file infrastructure/ci/patched-vendors.Dockerfile .
-          done
+      - name: Build patched vendor images for disposable CI
+        run: ./scripts/build-ci-vendor-images.sh "$PMC_RELEASE_IMAGE_TAG"
       - name: Prepare disposable CI runtime
         id: runtime
         continue-on-error: true
