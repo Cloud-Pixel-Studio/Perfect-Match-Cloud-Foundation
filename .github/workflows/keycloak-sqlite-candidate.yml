@@ -1,4 +1,4 @@
-name: Keycloak Debian OpenJDK evaluation
+name: Keycloak Amazon Corretto evaluation
 
 on:
   pull_request:
@@ -19,17 +19,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      CANDIDATE_IMAGE: pmcloud-keycloak-debian-candidate:${{ github.event.pull_request.head.sha || github.sha }}
+      CANDIDATE_IMAGE: pmcloud-keycloak-corretto-candidate:${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Build the isolated Keycloak candidate with Debian OpenJDK
+      - name: Build the isolated Keycloak candidate with Amazon Corretto
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          docker build --platform linux/amd64 --target debian-java-evaluation --tag "$CANDIDATE_IMAGE" \
+          docker build --platform linux/amd64 --target corretto-evaluation --tag "$CANDIDATE_IMAGE" \
             --file infrastructure/ci/keycloak-sqlite.Dockerfile .
           docker image inspect "$CANDIDATE_IMAGE" --format '{{.Id}}' > artifacts/candidate-config-id.txt
       - name: Scan the local Keycloak candidate
@@ -48,11 +48,10 @@ jobs:
           config_id=$(cat artifacts/candidate-config-id.txt)
           jq -e --arg tag "$CANDIDATE_IMAGE" --arg id "$config_id" '
             .ArtifactName == $tag and .Metadata.ImageID == $id and .Metadata.ImageConfig.config.User == "1000" and
-            .Metadata.OS.Family == "debian" and (.Metadata.OS.Name | test("^13(\\.[0-9]+)?$")) and
+            .Metadata.OS.Family == "amazon" and (.Metadata.OS.Name | test("^2023(\\.|$)")) and
             ([.Results[] | select(.Class == "os-pkgs") | .Packages[]? |
-              select(.Name == "openjdk-21-jre-headless") | .Version] == ["21.0.13.1+2-1~deb13u1"]) and
-            ([.Results[] | select(.Class == "os-pkgs") | .Packages[]? |
-              select(.Name == "ca-certificates") | .Version] == ["20250419+deb13u1"]) and
+              select(.Name == "java-21-amazon-corretto-headless") | .Version + "-" + .Release] == ["21.0.13.1.2-1.amzn2023.1"]) and
+            any(.Results[]; .Class == "os-pkgs" and any(.Packages[]?; .Name == "ca-certificates")) and
             ([.Results[] | select(.Class == "lang-pkgs" and .Type == "jar") | .Packages[]? |
               select(.Name == "com.google.guava:guava") | .Version] == ["33.7.2-jre"])
           ' artifacts/candidate-scan.json >/dev/null
@@ -96,20 +95,20 @@ jobs:
           done
           docker exec "$container" /bin/bash -euc '
             test "$(readlink -f /proc/1/exe)" = "$(readlink -f "$(command -v java)")"
-            test "$(dpkg-query -W -f "\${Version}" openjdk-21-jre-headless)" = "21.0.13.1+2-1~deb13u1"
+            test "$(rpm -q --queryformat "%{VERSION}-%{RELEASE}" java-21-amazon-corretto-headless)" = "21.0.13.1.2-1.amzn2023.1"
             jar=/opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
             test "$(sha256sum < "$jar" | cut -d " " -f1)" = b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c
             grep -F "source: file:$jar" /tmp/pmqms-class-load.log | grep -q "com.google.common."
           '
           jq -n --arg image_id "$config_id" '{image_id:$image_id,oidc_discovery:true,jwks:true,admin_sign_in:true,healthcheck:true,patched_guava_loaded:true,production_authorized:false}' > artifacts/keycloak-smoke.json
-          ./scripts/collect-keycloak-trust-evidence.sh "$container" "$config_id" artifacts/keycloak-trust-evidence.json debian
+          ./scripts/collect-keycloak-trust-evidence.sh "$container" "$config_id" artifacts/keycloak-trust-evidence.json
       - name: Require zero high or critical candidate findings
         run: jq -e '.high_or_critical_count == 0' artifacts/candidate-inventory.json >/dev/null
       - name: Upload the candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: keycloak-debian-candidate-${{ github.run_id }}
+          name: keycloak-corretto-candidate-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 30

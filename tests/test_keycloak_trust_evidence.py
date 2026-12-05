@@ -81,7 +81,7 @@ class KeycloakTrustEvidenceTests(unittest.TestCase):
             recipe.rstrip().endswith("FROM sqlite-runtime AS sqlite-default")
         )
         integrated = (root / ".github/workflows/security.yml").read_text()
-        self.assertIn("--target debian-java-evaluation", workflow)
+        self.assertIn("--target corretto-evaluation", workflow)
         self.assertIn("--target guava-evaluation", integrated)
         for ci in (workflow, integrated):
             self.assertIn("collect-keycloak-trust-evidence.sh", ci)

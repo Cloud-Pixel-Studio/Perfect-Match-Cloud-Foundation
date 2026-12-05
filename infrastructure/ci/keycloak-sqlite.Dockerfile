@@ -47,15 +47,12 @@ RUN --network=none test -f /opt/keycloak/lib/lib/main/com.google.guava.guava-33.
 COPY --from=guava-download --chown=0:0 --chmod=0644 /guava.jar /opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar
 USER 1000
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS debian-java-evaluation
-RUN apt-get update \
-    && apt-get upgrade --yes --no-install-recommends \
-    && apt-get install --yes --no-install-recommends \
-        ca-certificates=20250419+deb13u1 \
-        openjdk-21-jre-headless=21.0.13.1+2-1~deb13u1 \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --no-create-home --uid 1000 --gid 0 --home-dir /opt/keycloak --shell /usr/sbin/nologin keycloak
-# Import only the application, so the JVM and trust stores are provided by Debian packages.
+FROM amazoncorretto:21-al2023-headless@sha256:ffc954d9f2bb0d7d3d1ff01ad420ec3f4d44334275b6e39002f60f365bf7e1a8 AS corretto-evaluation
+RUN dnf upgrade -y --releasever=2023.12.20261204 \
+    && dnf clean all \
+    && ! getent passwd 1000 \
+    && printf '%s\n' 'keycloak:x:1000:0:Keycloak:/opt/keycloak:/sbin/nologin' >> /etc/passwd
+# Import only the application. The JVM, trust stores and system libraries come from signed AL2023 packages.
 COPY --from=guava-evaluation /opt/keycloak /opt/keycloak
 WORKDIR /opt/keycloak
 ENV KC_RUN_IN_CONTAINER=true KC_HEALTH_ENABLED=true
