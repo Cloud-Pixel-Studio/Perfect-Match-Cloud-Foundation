@@ -45,13 +45,13 @@ class SustainedCapacityTest(unittest.TestCase):
                 capacity.plan(rate, self.code, self.scope, outsider, reads, {}, Lock())
                 for rate in capacity.RATES
             ]
-        self.assertEqual([len(plan) for plan in plans], [375, 750, 1125])
+        self.assertEqual([len(plan) for plan in plans], [1500, 3000, 4500])
         arrivals = [row for plan in plans for row in plan]
         permitted = [row.request for row in arrivals if row.request.status == 201]
         denied = [row.request for row in arrivals if row.request.status == 403]
-        self.assertEqual(len(permitted), 90)
-        self.assertEqual(len(denied), 45)
-        self.assertEqual(len({request.body["code"] for request in permitted + denied}), 135)
+        self.assertEqual(len(permitted), 360)
+        self.assertEqual(len(denied), 180)
+        self.assertEqual(len({request.body["code"] for request in permitted + denied}), 540)
         self.assertTrue(all(request.body["owner_user_id"] == "author" for request in permitted))
         self.assertTrue(all(request.body["owner_user_id"] == "outsider" for request in denied))
         self.assertFalse(
@@ -67,7 +67,7 @@ class SustainedCapacityTest(unittest.TestCase):
             if request.url.path == "/documents":
                 return httpx.Response(200, json=drafts)
             if request.url.path == "/audit/events":
-                return httpx.Response(200, json={"items": events})
+                return httpx.Response(200, json={"items": events, "next_cursor": None})
             raise AssertionError(request.url.path)
 
         with httpx.Client(transport=httpx.MockTransport(respond)) as client:
@@ -93,6 +93,64 @@ class SustainedCapacityTest(unittest.TestCase):
             acknowledged.clear()
             self.assertFalse(reconciled()["passed"])
 
+    def test_reconciliation_reads_every_offset_and_cursor_without_double_counting(self):
+        drafts = [
+            {**self.draft, "id": f"draft-{index}", "code": f"{self.code}-{index:03d}"}
+            for index in range(205)
+        ]
+        events = [
+            {**self.event, "resource_id": row["id"], "new_values": {"code": row["code"]}}
+            for row in drafts
+        ]
+        # An older creation from the seeded environment is outside this rehearsal.
+        events.append({**self.event, "new_values": {"code": "DEMO-DOC-001"}})
+        acknowledged = {row["code"]: row["id"] for row in drafts}
+        offsets = []
+        cursors = []
+
+        def respond(request):
+            params = request.url.params
+            if request.url.path == "/documents":
+                offset = int(params["offset"])
+                offsets.append(offset)
+                return httpx.Response(200, json=drafts[offset : offset + 101])
+            if request.url.path == "/audit/events":
+                cursor = params.get("cursor")
+                cursors.append(cursor)
+                offset = int(cursor or "0")
+                next_cursor = str(offset + 100) if offset + 100 < len(events) else None
+                return httpx.Response(
+                    200, json={"items": events[offset : offset + 100], "next_cursor": next_cursor}
+                )
+            raise AssertionError("unexpected reconciliation route")
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            author = capacity.Session(client, "tenant-a", "author")
+            owner = capacity.Session(client, "tenant-a", "owner")
+
+            def reconciled():
+                return capacity.reconcile(
+                    author, owner, self.scope, self.code, set(acknowledged), acknowledged
+                )
+
+            self.assertTrue(reconciled()["passed"])
+            self.assertEqual(offsets, [0, 100, 200])
+            self.assertEqual(cursors, [None, "100", "200"])
+            events.append({**self.event, "new_values": {"code": f"{self.code}-orphan"}})
+            self.assertFalse(reconciled()["passed"])
+            events.pop()
+            events[150] = events[149]
+            self.assertFalse(reconciled()["passed"])
+
+    def test_repeated_audit_cursor_is_rejected(self):
+        transport = httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"items": [self.event], "next_cursor": "fixed"})
+        )
+        with httpx.Client(transport=transport) as client:
+            owner = capacity.Session(client, "tenant-a", "owner")
+            with self.assertRaisesRegex(capacity.ProbeError, "repeated audit cursor"):
+                capacity.read_audit_pages(owner, 3)
+
     def test_scheduler_records_exhausted_sessions_without_queuing_requests(self):
         def limited(_client, request):
             sleep(0.1)
@@ -102,7 +160,11 @@ class SustainedCapacityTest(unittest.TestCase):
         with (
             httpx.Client() as client,
             patch.object(capacity, "STAGE_SECONDS", 0.1),
-            patch.object(capacity, "sample_resources", return_value={"samples": 2}),
+            patch.object(
+                capacity,
+                "sample_resources",
+                return_value={"samples": capacity.MIN_RESOURCE_SAMPLES},
+            ),
             patch.object(capacity, "measure", side_effect=limited),
         ):
             session = capacity.Session(client, "tenant-a", "author")

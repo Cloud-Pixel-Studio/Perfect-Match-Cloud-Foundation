@@ -146,7 +146,7 @@ jobs:
       - name: Measure scheduled mixed load and reconcile synthetic drafts
         id: sustained
         if: success() && steps.runtime.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
-        timeout-minutes: 5
+        timeout-minutes: 7
         continue-on-error: true
         run: uv run --project apps/api --no-sync python scripts/ci_sustained_capacity.py
       - name: Reclaim ephemeral build cache for security analysis
@@ -289,9 +289,11 @@ jobs:
             test "$SUSTAINED_OUTCOME" = success
             jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" '
               .source_sha == $sha and .workflow_run_id == $run and .passed == true
+              and .seconds_per_stage == 60
               and ([.stages[].offered_requests_per_second] == [25,50,75])
-              and ([.stages[].requests_dispatched] | add) == 2250
-              and .write_reconciliation == {expected: 90, acknowledged: 90, persisted: 90, audit_events: 90, passed: true}
+              and ([.stages[].requests_dispatched] == [1500,3000,4500])
+              and ([.stages[].operations.foreign_write_denial.requests] == [60,60,60])
+              and .write_reconciliation == {expected: 360, acknowledged: 360, persisted: 360, audit_events: 360, passed: true}
             ' artifacts/sustained-capacity.json >/dev/null
           fi
       - name: Rehearse coordinated recovery of synthetic QMS data

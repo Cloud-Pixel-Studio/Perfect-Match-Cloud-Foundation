@@ -1,12 +1,25 @@
 # Decisión de salida a producción
 
-**Decisión PM actual: NO GO para el SaaS comercial.** El usuario delegó al PM decidir cuándo está listo. Se conserva la aprobación humana explícita antes de merge/promoción/despliegue de producción; esta fase no despliega ni cambia datos reales. La decisión estructurada está en PRODUCTION_DECISION.json y evalúa el head47, no atribuye CI previo a los cambios nuevos.
+**Decisión PM al 8 de diciembre de 2026: NO GO para el SaaS comercial.** Se requiere aprobación humana para integrar la versión de salida, promover sus imágenes y desplegarla. El registro estructurado de [la evaluación inicial](PRODUCTION_DECISION.json) corresponde al PR #47.
 
-## Condiciones de salida
+## Estado de la versión candidata
+
+El PR #112 aprobó 291 pruebas de navegador con OIDC, restauración coordinada de los datos sintéticos y recuperación sin recompilar de las seis imágenes examinadas. Trivy registró cero hallazgos altos o críticos en las seis imágenes. La prueba mixta de esa corrida completó 2.250 solicitudes e hizo coincidir 90 borradores con sus 90 eventos de auditoría. El ensayo se ejecutó con datos sintéticos en CI. [Corrida exacta de #112](https://github.com/Cloud-Pixel-Studio/Perfect-Match-Cloud-Foundation/actions/runs/48167964829)
+
+| Frente | Para cerrar antes de la salida |
+| --- | --- |
+| Versión y entorno | Revisar e integrar los PR de la versión candidata, guardar sus imágenes por digest en un registro privado y probar esos mismos artefactos en staging. Validar la migración y la reversión con una copia restaurada. |
+| Seguridad y operación | Resolver o justificar las advertencias del análisis pasivo. Validar MFA, secretos gestionados, monitoreo, respaldo cifrado externo y restauración de la topología real. Acordar y ensayar el tiempo máximo de recuperación y la pérdida máxima de datos. Medir carga prolongada con recursos y archivos representativos. |
+| Alta y venta por empresa | Completar alta e invitaciones, seats, activación y vigencia de addons ISO, cobros y renovaciones. Acordar precios y cuotas comerciales. |
+| Funcionalidad QMS | Completar ejecución, hallazgos e informe de auditoría interna. Cerrar packs ISO versionados, transición de edición y migración del historial. Completar calibración, calidad de proveedores y costos de mala calidad. [Comparación con Odoo](../product/ODOO_SAAS_ISO_9001_STATUS_2026-12-02.md) |
+
+La certificación ISO/IEC 27001 requiere evidencia del sistema de gestión del operador, incluida gestión de riesgos, auditoría interna, revisión por dirección y acciones correctivas.
+
+## Condiciones de salida en la evaluación del PR #47
 
 | Condición | Evidencia necesaria / estado actual |
 | --- | --- |
-| Seguridad | Último CI completo de PR47/1ad8843: calidad y CodeQL PASS, security falla en gate final por9HIGH de vendors. API/web/PostgreSQL/ClamAV0 HIGH/CRITICAL en esa corrida; no certificación de seguridad. La investigación de estables no acredita cierre de todos los hallazgos |
+| Seguridad | CI de PR47/1ad8843: calidad y CodeQL PASS. El control final de seguridad encontró 9 HIGH en imágenes de proveedores. API, web, PostgreSQL y ClamAV registraron 0 HIGH/CRITICAL en esa corrida. |
 | Versión integrada | PR revisados, commit y versiones de imagen identificados, CI exacto completo y verde. PR46 accesibilidad es separado, sin integrar automáticamente. Main todavía no incorpora toda la cadena de PR |
 | Prueba de aceptación | Staging aislado con actores independientes: alta/selección de empresa, permisos mínimos, aprobación/rechazo/liberación, evidencia/riesgos/NCR/CAPA, cambios concurrentes y ausencia de acceso entre empresas; OIDC/AV/storage reales |
 | Operación | Infraestructura definida y autorizada, TLS/MFA/secretos, alertas/retención/capacidad, respaldo cifrado y restauración probada; RPO/RTO acordados y rollback compatible con las migraciones. Un downgrade destructivo no es el rollback por defecto |
