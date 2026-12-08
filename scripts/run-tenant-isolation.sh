@@ -93,5 +93,6 @@ export PMC_LOGIN_TRANSACTION_KEY="$login_transaction_key"
     exit 1
   fi
   uv run --no-sync alembic upgrade head
-  uv run --no-sync pytest -m tenant_isolation
+  # Exercise HTTP authorization as the same unprivileged role the API uses.
+  PMC_DATABASE_URL="$PMC_TEST_RUNTIME_DATABASE_URL" uv run --no-sync pytest -m tenant_isolation
 )
