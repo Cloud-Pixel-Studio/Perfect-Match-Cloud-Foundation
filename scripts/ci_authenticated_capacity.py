@@ -35,6 +35,7 @@ class Request:
     accepts: Callable[[httpx.Response], bool]
     status: int = 200
     params: dict[str, str] | None = None
+    body: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -74,8 +75,15 @@ def validate_runner(env: dict[str, str]) -> tuple[str, str, Path]:
 def measure(client: httpx.Client, request: Request) -> Sample:
     start = perf_counter()
     try:
-        response = client.get(
-            f"{PORTAL}{request.path}", params=request.params, follow_redirects=False, timeout=4
+        write = request.body is not None
+        response = client.request(
+            "POST" if write else "GET",
+            f"{PORTAL}{request.path}",
+            params=request.params,
+            json=request.body,
+            headers={**IDENTITY["csrf"](client), "Origin": WEB} if write else None,
+            follow_redirects=False,
+            timeout=4,
         )
         if response.status_code != request.status:
             outcome = f"http_{response.status_code}"
@@ -209,36 +217,51 @@ def workload(author: Session) -> Callable[[Session, bool], tuple[Request, ...]]:
     return requests
 
 
-def probe(env_file: Path) -> tuple[list[dict], bool]:
+def fixture_environment(env_file: Path) -> dict[str, str | None]:
     env = dotenv_values(env_file)
     require(env.get("PMC_ENVIRONMENT") == "development", "disposable development fixture required")
+    return env
+
+
+def open_session(
+    stack: ExitStack,
+    cleanup: list[bool],
+    username: str,
+    password: str | None,
+    tenant_slug: str,
+) -> Session:
+    def logout() -> None:
+        try:
+            response = client.post(
+                f"{API}/auth/logout", headers=IDENTITY["csrf"](client), timeout=4
+            )
+            cleanup.append(response.status_code == 204)
+        except (httpx.HTTPError, KeyError):
+            cleanup.append(False)
+
+    client = stack.enter_context(httpx.Client(follow_redirects=True, timeout=20, trust_env=False))
+    IDENTITY["login"](client, username, password)
+    stack.callback(logout)
+    tenant_id = select(client, tenant_slug, exclusive=True)
+    user = read(client.get(f"{API}/auth/me"), "authenticated session")
+    return Session(client, tenant_id, user["id"])
+
+
+def probe(env_file: Path) -> tuple[list[dict], bool]:
+    env = fixture_environment(env_file)
     with ExitStack() as stack:
         health = stack.enter_context(httpx.Client(timeout=10, trust_env=False))
         require(health.get(f"{API}/health").status_code == 200, "initial runtime health")
         sessions = []
         cleanup: list[bool] = []
 
-        def logout(client: httpx.Client) -> None:
-            try:
-                response = client.post(
-                    f"{API}/auth/logout", headers=IDENTITY["csrf"](client), timeout=4
-                )
-                cleanup.append(response.status_code == 204)
-            except (httpx.HTTPError, KeyError):
-                cleanup.append(False)
-
         for index in range(TIERS[-1]):
             author = index % 2 == 0
             suffix = "a" if author else "b"
             password = env["KEYCLOAK_USER_A_PASSWORD" if author else "KEYCLOAK_USER_B_PASSWORD"]
-            client = stack.enter_context(
-                httpx.Client(follow_redirects=True, timeout=20, trust_env=False)
+            sessions.append(
+                open_session(stack, cleanup, f"pmc-user-{suffix}", password, f"tenant-{suffix}")
             )
-            IDENTITY["login"](client, f"pmc-user-{suffix}", password)
-            stack.callback(logout, client)
-            tenant_id = select(client, f"tenant-{suffix}", exclusive=True)
-            user = read(client.get(f"{API}/auth/me"), "authenticated session")
-            sessions.append(Session(client, tenant_id, user["id"]))
         require(
             len({s.client.cookies["pm_session"] for s in sessions}) == TIERS[-1],
             "duplicate session",
