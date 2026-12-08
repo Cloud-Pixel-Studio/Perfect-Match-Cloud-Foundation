@@ -451,6 +451,8 @@ class ComposeCollectorTests(unittest.TestCase):
             marker = "synthetic-do-not-persist-environment-value"
             services = {row["role"]: {"image": row["reference"]} for row in scans}
             services["clamav-database-bootstrap"] = copy.deepcopy(services["clamav"])
+            for service in ("database-bootstrap", "migrate", "identity-bootstrap"):
+                services[service] = copy.deepcopy(services["api"])
             services["api"]["environment"] = {"sensitive": marker}
             for image in images:
                 image["Config"] = {"Env": [marker]}
@@ -479,9 +481,8 @@ import sys
 from pathlib import Path
 
 args = sys.argv[1:]
-roles = ('seaweedfs', 'keycloak', 'clamav', 'clamav-database-bootstrap')
-containers = {name: format(index, '064x') for index, name in enumerate(roles, 1)}
 services = json.loads(Path('compose.json').read_text())['services']
+containers = {name: format(index, '064x') for index, name in enumerate(services, 1)}
 images = json.loads(Path('images.json').read_text())
 if args[0] == 'compose' and 'config' in args:
     print(Path('compose.json').read_text())
@@ -520,7 +521,10 @@ else:
                 self.assertNotIn(marker, path.read_text(), path.name)
             evidence_path = artifacts / "release-image-evidence.json"
             if patched:
-                for service in ("keycloak", "clamav-database-bootstrap"):
+                for service in (
+                    "api", "web", "postgres", "database-bootstrap", "migrate",
+                    "identity-bootstrap", "keycloak", "clamav-database-bootstrap",
+                ):
                     with self.subTest(service=service):
                         evidence_path.write_text(json.dumps(result_data))
                         marker_path = root / ("mismatch-" + service)
