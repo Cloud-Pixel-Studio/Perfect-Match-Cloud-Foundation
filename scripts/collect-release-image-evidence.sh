@@ -29,9 +29,13 @@ vendor_line=$(python3 -c 'import json; r=json.load(open("artifacts/vendor-image-
 read -r seaweedfs_image keycloak_image clamav_image <<< "$vendor_line"
 
 if [[ -n "$candidate_sha" ]]; then
-  # The bootstrap container is stopped after its successful one-shot run.
-  for service in seaweedfs keycloak clamav clamav-database-bootstrap; do
+  # Include the bootstrap and migration containers after their one-shot runs.
+  for service in api web postgres database-bootstrap migrate identity-bootstrap \
+    seaweedfs keycloak clamav clamav-database-bootstrap; do
     case "$service" in
+      api|database-bootstrap|migrate|identity-bootstrap) expected_reference=pmcloud-api:${source_sha} ;;
+      web) expected_reference=pmcloud-web:${source_sha} ;;
+      postgres) expected_reference=pmcloud-postgres:local ;;
       seaweedfs) expected_reference=$seaweedfs_image ;;
       keycloak) expected_reference=$keycloak_image ;;
       clamav|clamav-database-bootstrap) expected_reference=$clamav_image ;;

@@ -19,6 +19,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 12.3.4
@@ -80,7 +81,8 @@ jobs:
           docker tag "pmcloud-api:${IMAGE_TAG}" pmcloud-migrate:latest
           docker tag "pmcloud-api:${IMAGE_TAG}" pmcloud-identity-bootstrap:latest
           docker tag "pmcloud-web:${IMAGE_TAG}" pmcloud-web:latest
-          docker image inspect "pmcloud-api:${IMAGE_TAG}" "pmcloud-web:${IMAGE_TAG}" > artifacts/application-images.json
+          docker image inspect "pmcloud-api:${IMAGE_TAG}" "pmcloud-web:${IMAGE_TAG}" |
+            jq 'map({Id, Os, Architecture, RepoTags})' > artifacts/application-images.json
       - name: Build hardened PostgreSQL image
         run: ./scripts/build-test-postgres.sh
       - name: Build patched vendor images for disposable CI
@@ -270,6 +272,52 @@ jobs:
         if: always()
         run: |
           docker compose --env-file "${RUNNER_TEMP}/pmcloud/dev.env" down --volumes --remove-orphans || true
+      - name: Rehearse restore of the six tested images
+        if: success() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        timeout-minutes: 12
+        run: |
+          umask 077
+          rehearsal=$(mktemp -d "${RUNNER_TEMP}/pmcloud-images.XXXXXXXX")
+          daemon=
+          cleanup() {
+            if sudo -n test -s "$rehearsal/docker.pid"; then
+              sudo -n kill "$(sudo -n cat "$rehearsal/docker.pid")" || true
+            fi
+            if [[ -n "$daemon" ]]; then
+              wait "$daemon" || true
+            fi
+            sudo -n rm -rf -- "$rehearsal"
+          }
+          trap cleanup EXIT
+          manifest_sha=$(python3 scripts/release_image_bundle.py pack \
+            --source-sha "$PMC_RELEASE_IMAGE_TAG" --run-id "$GITHUB_RUN_ID" \
+            --evidence artifacts/release-image-evidence.json --bundle "$rehearsal/bundle")
+
+          # A separate daemon supplies an empty image store without touching the
+          # daemon that built and exercised the candidate.
+          printf '{"features":{"containerd-snapshotter":false}}\n' > "$rehearsal/daemon.json"
+          socket="unix://$rehearsal/docker.sock"
+          sudo -n dockerd --config-file "$rehearsal/daemon.json" --host "$socket" \
+            --data-root "$rehearsal/data" --exec-root "$rehearsal/exec" \
+            --pidfile "$rehearsal/docker.pid" --storage-driver overlay2 \
+            --bridge none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false \
+            > "$rehearsal/dockerd.log" 2>&1 &
+          daemon=$!
+          for attempt in $(seq 1 30); do
+            if docker --host "$socket" info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
+              break
+            fi
+            kill -0 "$daemon" 2>/dev/null || break
+            sleep 1
+          done
+          if ! docker --host "$socket" info --format '{{.ServerVersion}}' >/dev/null; then
+            tail -n 40 "$rehearsal/dockerd.log"
+            exit 1
+          fi
+          env -u DOCKER_CONTEXT DOCKER_HOST="$socket" python3 scripts/release_image_bundle.py restore \
+            --source-sha "$PMC_RELEASE_IMAGE_TAG" --run-id "$GITHUB_RUN_ID" \
+            --manifest-sha256 "$manifest_sha" --bundle "$rehearsal/bundle" \
+            --receipt artifacts/release-image-restore.json
       - name: Upload SARIF
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
