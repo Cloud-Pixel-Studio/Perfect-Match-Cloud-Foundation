@@ -70,9 +70,11 @@ for service in "${stateful[@]}"; do
   fi
 done
 check_volume "$source_project" postgres_data
+# The database path is supplied by the image and evaluated inside the helper.
+# shellcheck disable=SC2016
 "${volume_helper[@]}" \
   --mount "type=volume,src=${source_project}_postgres_data,dst=/var/lib/postgresql,readonly,volume-nocopy" \
-  --entrypoint sh pmcloud-postgres:local -ec 'LC_ALL=C pg_controldata "$PGDATA" | grep -Eq "^Database cluster state:[[:space:]]+shut down$"'
+  --entrypoint sh pmcloud-postgres:local -ec 'status=$(LC_ALL=C pg_controldata "$PGDATA"); printf "%s\n" "$status" | grep -Eq "^Database cluster state:[[:space:]]+shut down$"'
 
 for volume in "${volumes[@]}"; do
   check_volume "$source_project" "$volume"
@@ -111,6 +113,8 @@ for service in "${stateful[@]}" api web; do
 done
 for volume in "${volumes[@]}"; do
   check_volume "$restored_project" "$volume"
+  # Inspect the destination from inside its private helper before writing.
+  # shellcheck disable=SC2016
   "${volume_helper[@]}" -i \
     --mount "type=volume,src=${restored_project}_${volume},dst=/state,volume-nocopy" \
     --entrypoint sh pmcloud-postgres:local -ec \
