@@ -143,6 +143,12 @@ jobs:
       - name: Responsive visual and accessibility regression in pinned runtime
         if: steps.runtime.outcome == 'success'
         run: ./scripts/run-web-visual-qa-linux.sh "${RUNNER_TEMP}/pmcloud/dev.env"
+      - name: Measure scheduled mixed load and reconcile synthetic drafts
+        id: sustained
+        if: success() && steps.runtime.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+        timeout-minutes: 5
+        continue-on-error: true
+        run: uv run --project apps/api --no-sync python scripts/ci_sustained_capacity.py
       - name: Reclaim ephemeral build cache for security analysis
         if: always()
         run: |
@@ -267,6 +273,7 @@ jobs:
           RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
           CAPACITY_REQUIRED: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
           CAPACITY_OUTCOME: ${{ steps.capacity.outcome }}
+          SUSTAINED_OUTCOME: ${{ steps.sustained.outcome }}
           IMAGE_TAG: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_ID: ${{ github.run_id }}
         run: |
@@ -279,6 +286,13 @@ jobs:
           if [[ "$CAPACITY_REQUIRED" == true ]]; then
             test "$CAPACITY_OUTCOME" = success
             jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" '.source_sha == $sha and .workflow_run_id == $run and .passed == true and [.tiers[].concurrent_sessions] == [2,8,16]' artifacts/authenticated-capacity.json >/dev/null
+            test "$SUSTAINED_OUTCOME" = success
+            jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" '
+              .source_sha == $sha and .workflow_run_id == $run and .passed == true
+              and ([.stages[].offered_requests_per_second] == [25,50,75])
+              and ([.stages[].requests_dispatched] | add) == 2250
+              and .write_reconciliation == {expected: 90, acknowledged: 90, persisted: 90, audit_events: 90, passed: true}
+            ' artifacts/sustained-capacity.json >/dev/null
           fi
       - name: Rehearse coordinated recovery of synthetic QMS data
         if: success() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
