@@ -8,9 +8,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
+from pmc_api.database import set_request_context
 from pmc_api.main import app
 from pmc_api.oidc import IdentityClaims, OIDCProvider
 from pmc_api.security import TransactionCipher, generate_token, token_hash
@@ -125,6 +127,100 @@ def _values(user: UUID, tenant: UUID) -> list[str]:
                 text("SELECT value FROM tenant_isolation_probes ORDER BY value")
             ).scalars()
         )
+
+
+CONTEXT_SETTINGS = text("""
+    SELECT pg_catalog.current_setting('app.user_id', true),
+           pg_catalog.current_setting('app.tenant_id', true),
+           pg_catalog.current_setting('app.session_hash', true),
+           pg_catalog.current_setting('app.issuer', true),
+           pg_catalog.current_setting('app.subject', true),
+           pg_catalog.current_setting('app.login_state_hash', true)
+""")
+VISIBLE_PROBES = text("SELECT value FROM tenant_isolation_probes ORDER BY value")
+
+
+def test_request_context_batches_all_settings_and_replaces_previous_values() -> None:
+    engine = _engine("PMC_TEST_RUNTIME_DATABASE_URL")
+    with Session(engine) as session:
+        statements: list[str] = []
+
+        def count_statement(
+            _conn: object,
+            _cursor: object,
+            command: str,
+            _params: object,
+            _ctx: object,
+            _many: bool,
+        ) -> None:
+            statements.append(command)
+
+        event.listen(engine, "before_cursor_execute", count_statement)
+        try:
+            session_hash = bytes(range(32))
+            state_hash = bytes(reversed(range(32)))
+            set_request_context(
+                session,
+                user_id=USER_A,
+                tenant_id=TENANT_A,
+                session_hash=session_hash,
+                issuer="https://login.example.test/realms/qms",
+                subject="L'atelier Á",
+                login_state_hash=state_hash,
+            )
+        finally:
+            event.remove(engine, "before_cursor_execute", count_statement)
+        assert len(statements) == 1
+        assert tuple(session.execute(CONTEXT_SETTINGS).one()) == (
+            str(USER_A),
+            str(TENANT_A),
+            session_hash.hex(),
+            "https://login.example.test/realms/qms",
+            "L'atelier Á",
+            state_hash.hex(),
+        )
+        assert session.scalars(VISIBLE_PROBES).all() == ["A protected"]
+
+        set_request_context(session, user_id=USER_B, tenant_id=TENANT_A)
+        assert tuple(session.execute(CONTEXT_SETTINGS).one()) == (
+            str(USER_B),
+            str(TENANT_A),
+            "",
+            "",
+            "",
+            "",
+        )
+        assert session.scalars(VISIBLE_PROBES).all() == []
+        set_request_context(session, user_id=USER_B, tenant_id=TENANT_B)
+        assert session.scalars(VISIBLE_PROBES).all() == ["B protected"]
+
+
+@pytest.mark.parametrize("finish", ["commit", "rollback"])
+def test_request_context_is_cleared_on_the_same_pooled_connection(finish: str) -> None:
+    engine = _engine("PMC_TEST_RUNTIME_DATABASE_URL", pool_size=1, max_overflow=0)
+    with Session(engine) as first:
+        pid = first.scalar(text("SELECT pg_catalog.pg_backend_pid()"))
+        set_request_context(
+            first,
+            user_id=USER_A,
+            tenant_id=TENANT_A,
+            session_hash=bytes(range(32)),
+            issuer="https://login.example.test/realms/qms",
+            subject="synthetic subject",
+            login_state_hash=bytes(reversed(range(32))),
+        )
+        assert first.scalars(VISIBLE_PROBES).all() == ["A protected"]
+        if finish == "commit":
+            first.commit()
+        else:
+            first.rollback()
+
+    with Session(engine) as next_request:
+        assert next_request.scalar(text("SELECT pg_catalog.pg_backend_pid()")) == pid
+        assert set(next_request.execute(CONTEXT_SETTINGS).one()) <= {"", None}
+        assert next_request.scalars(VISIBLE_PROBES).all() == []
+        set_request_context(next_request, user_id=USER_B, tenant_id=TENANT_B)
+        assert next_request.scalars(VISIBLE_PROBES).all() == ["B protected"]
 
 
 def test_runtime_role_is_unprivileged_and_not_table_owner() -> None:

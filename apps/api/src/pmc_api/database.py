@@ -10,6 +10,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from pmc_api.config import get_settings
 
+_SET_REQUEST_CONTEXT = text("""
+    SELECT pg_catalog.set_config('app.user_id', :user_id, true),
+           pg_catalog.set_config('app.tenant_id', :tenant_id, true),
+           pg_catalog.set_config('app.session_hash', :session_hash, true),
+           pg_catalog.set_config('app.issuer', :issuer, true),
+           pg_catalog.set_config('app.subject', :subject, true),
+           pg_catalog.set_config('app.login_state_hash', :login_state_hash, true)
+""")
+
 
 @lru_cache
 def get_engine() -> Engine:
@@ -47,11 +56,8 @@ def set_request_context(
         "subject": subject or "",
         "login_state_hash": login_state_hash.hex() if login_state_hash else "",
     }
-    for key, value in values.items():
-        session.execute(
-            text("SELECT set_config(:key, :value, true)"),
-            {"key": f"app.{key}", "value": value},
-        )
+    # Replace every value on each call. The settings expire with the transaction.
+    session.execute(_SET_REQUEST_CONTEXT, values).close()
 
 
 def database_is_ready() -> bool:
