@@ -44,8 +44,8 @@ transacción el plan, las evaluaciones y la autoridad del líder. La migración
 confirmaciones. Antes de aplicarla a otro entorno debe comprobarse la
 restauración de su respaldo.
 
-Quedan pendientes las evidencias de ejecución, los hallazgos, la relación con
-NCR/CAPA, el informe y el cierre.
+Tras iniciar se pueden [registrar resultados y evidencia por actividad](INTERNAL_AUDIT_EXECUTION.md).
+Quedan pendientes los hallazgos, la relación con NCR/CAPA, el informe y el cierre.
 
 ## Evidencia visual
 

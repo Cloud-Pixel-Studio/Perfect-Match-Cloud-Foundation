@@ -319,7 +319,7 @@ def get_independence(audit_id: UUID, db: DB, authenticated: Authenticated) -> In
             ),
             detail=(
                 "The lead can verify the current confirmation and start through Readiness. "
-                "Execution evidence and findings are pending."
+                "Record activity results and controlled evidence after starting."
             ),
         ),
     ]

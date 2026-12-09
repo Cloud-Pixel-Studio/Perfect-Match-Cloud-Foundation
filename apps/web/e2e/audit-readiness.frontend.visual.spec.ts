@@ -31,11 +31,18 @@ const receipt = {
   reviewer_user_id: reviewer, reviewer_name_snapshot: "Maya Chen", recorded_at: timestamp,
 };
 
-async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover") {
+const activity = "88888888-8888-4888-8888-888888888888";
+const evidence = "99999999-9999-4999-8999-999999999999";
+type MockResult = Record<string, unknown> & { id: string };
+async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader") {
   const caps = ["audits.read", ...(mode === "read-only" ? [] : ["audits.review", "documents.read"])];
-  const isLead = mode === "lead" || mode === "lead-recover";
+  const executing = mode.startsWith("execution");
+  const isLead = mode === "lead" || mode === "lead-recover" || mode === "execution" || mode === "execution-retry";
   const actor = isLead ? lead : reviewer;
-  const state = { writes: [] as unknown[], confirmed: isLead, attemptRejected: false, started: false };
+  const state = {
+    writes: [] as unknown[], results: [] as MockResult[], confirmed: isLead || executing,
+    attemptRejected: false, started: executing,
+  };
   const auditRecord = () => state.started ? {
     ...scheduled, state: "in_progress", row_version: 8,
     start_readiness_id: receipt.id, actual_start: timestamp.slice(0, 10),
@@ -46,6 +53,31 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
     const ok = (json: unknown, status = 200) => route.fulfill({
       json, status, headers: { "X-Tenant-ID": tenant },
     });
+    if (path.endsWith("/execution")) return ok({
+      audit_id: audit, unit_id: unit, audit_version: 8, actor_user_id: actor, has_more: false,
+      items: [{ id: activity, sequence: 10, title: "Sample receiving reports", auditor_name: "Riley Park",
+        can_record: isLead, latest: state.results[0] ?? null }],
+    });
+    if (path.endsWith("/execution/" + activity + "/results")) {
+      if (request.method() === "GET") return ok(state.results);
+      const body = request.postDataJSON() as Record<string, unknown>;
+      state.writes.push(body);
+      const previous = state.results.find(row => row.id === body.operation_id);
+      if (previous) return ok(previous, 201);
+      const result = {
+        id: String(body.operation_id), agenda_item_id: activity, audit_id: audit, unit_id: unit,
+        source_audit_version: 8, result_version: state.results.length + 1, outcome: body.outcome,
+        notes: body.notes, actor_user_id: lead, actor_name_snapshot: "Riley Park", recorded_at: timestamp,
+        document_revision_id: body.document_revision_id,
+        document_code_snapshot: body.document_revision_id ? "RCV-22" : null,
+        document_revision_snapshot: body.document_revision_id ? "3" : null,
+      };
+      state.results.unshift(result);
+      return mode === "execution-retry" ? route.abort("failed") : ok(result, 201);
+    }
+    if (path.endsWith("/competence/documents")) return ok([
+      { document_revision_id: evidence, code: "RCV-22", title: "Receiving inspection report", revision: "3" },
+    ]);
     if (path.endsWith("/start") && request.method() === "POST") {
       state.writes.push(request.postDataJSON());
       if (!isLead) return ok({}, 403);
@@ -221,4 +253,62 @@ test("a lost start response is reconciled by reading the saved audit", async ({ 
   await expect(workspace.getByText("Actual start", { exact: true })).toBeVisible();
   await expect(confirmation.getByText("Used at start", { exact: true })).toBeVisible();
   expect(state.writes).toHaveLength(1);
+});
+
+for (const screen of [
+  { width: 320, height: 850, scheme: "dark", label: "mobile-dark" },
+  { width: 1280, height: 900, scheme: "light", label: "desktop-light" },
+] as const) {
+  test(`the assigned auditor records agenda evidence on ${screen.label}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: screen.width, height: screen.height });
+    await page.emulateMedia({ colorScheme: screen.scheme });
+    const { workspace, state } = await fixture(page, "execution");
+    await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+    const results = workspace.getByRole("region", { name: "Activity results" });
+    await results.getByRole("button", { name: "Record result", exact: true }).press("Enter");
+    await results.getByLabel("Observations or reason").fill("Verified the retained sample against the inspection report.");
+    await workspace.getByRole("tab", { name: "People & schedule", exact: true }).press("Enter");
+    await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+    await expect(results.getByLabel("Observations or reason")).toHaveValue("Verified the retained sample against the inspection report.");
+    await results.getByLabel("Find released evidence").fill("Receiving");
+    await results.getByRole("button", { name: "Search documents", exact: true }).click();
+    await results.getByLabel("Evidence revision").selectOption(evidence);
+    expect(await results.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const a11y = await new AxeBuilder({ page }).include(".ia-detail-sections").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(a11y.violations).toEqual([]);
+    await results.getByRole("button", { name: "Save result", exact: true }).press("Enter");
+    await expect(results.getByRole("status")).toContainText("Activity result recorded");
+    await expect(results.getByRole("heading", { name: "Activity results" })).toBeFocused();
+    await expect(results.getByText("Evidence · RCV-22 · Revision 3")).toBeVisible();
+    expect(state.writes[0]).toMatchObject({ document_revision_id: evidence, expected_result_version: 0 });
+    const screenshot = info.outputPath(`audit-execution-${screen.label}.png`);
+    await results.screenshot({ path: screenshot, animations: "disabled" });
+    await info.attach("executed activity and evidence", { path: screenshot, contentType: "image/png" });
+    await results.getByRole("button", { name: "View result history" }).click();
+    await expect(results.getByRole("region", { name: "Result history for Sample receiving reports" })).toContainText("Result 1");
+  });
+}
+
+test("an ambiguous execution save retries the same operation ID and read-only access hides writes", async ({ page }) => {
+  const { workspace, state } = await fixture(page, "execution-retry");
+  await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+  const results = workspace.getByRole("region", { name: "Activity results" });
+  await results.getByRole("button", { name: "Record result", exact: true }).click();
+  await results.getByLabel("Observations or reason").fill("Recorded the result before the connection closed.");
+  await results.getByRole("button", { name: "Save result", exact: true }).click();
+  await expect(results.getByRole("alert")).toContainText("save could not be verified");
+  await results.getByRole("button", { name: "Retry same result", exact: true }).click();
+  await expect(results.getByRole("status")).toContainText("Activity result recorded");
+  expect(state.writes).toHaveLength(2);
+  expect(state.writes[0]).toEqual(state.writes[1]);
+  expect(state.results).toHaveLength(1);
+});
+
+test("an audit reader with document access cannot record another auditor's activity", async ({ page }) => {
+  const { workspace, state } = await fixture(page, "execution-reader");
+  await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+  const results = workspace.getByRole("region", { name: "Activity results" });
+  await expect(results.getByText("Sample receiving reports", { exact: false })).toBeVisible();
+  await expect(results.getByRole("button", { name: "Record result", exact: true })).toHaveCount(0);
+  expect(state.writes).toEqual([]);
 });

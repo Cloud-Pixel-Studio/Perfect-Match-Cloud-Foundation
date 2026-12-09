@@ -93,7 +93,28 @@ def test_iso_upgrade_preserves_existing_project_document_and_evidence(boundary: 
     with boundary.admin.connect() as db:
         assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == expected_head
     upgraded_tables = table_fingerprints(boundary.admin)
-    assert original == {name: upgraded_tables[name] for name in original}
+    # 0079 extends the private audit permissions projection. The source grants
+    # and every other existing table must still match byte-for-byte.
+    projection = "qms_audit_execution_grant_projection"
+    assert {name: value for name, value in original.items() if name != projection} == {
+        name: upgraded_tables[name] for name in original if name != projection
+    }
+    with boundary.admin.connect() as db:
+        projected = db.execute(
+            text(
+                "SELECT grant_id,tenant_id,unit_id,user_id,capability,status "
+                "FROM qms_audit_execution_grant_projection ORDER BY grant_id"
+            )
+        ).all()
+        grants = db.execute(
+            text(
+                "SELECT id,tenant_id,unit_id,user_id,capability,status FROM qms_access_grants "
+                "WHERE capability IN ('audits.read','audits.execute',"
+                "'audits.review','documents.read') "
+                "ORDER BY id"
+            )
+        ).all()
+        assert projected == grants
     for name in (
         "qms_context_records",
         "qms_context_revisions",
