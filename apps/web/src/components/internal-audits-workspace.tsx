@@ -7,6 +7,7 @@ import { AuditDetailSections } from "./audit-detail-sections";
 import { InternalAuditCompetence } from "./internal-audit-competence";
 import { InternalAuditIndependence } from "./internal-audit-independence";
 import { InternalAuditAgenda } from "./internal-audit-agenda";
+import { AuditActivityExecution } from "./audit-activity-execution";
 import { InternalAuditTeam } from "./internal-audit-team";
 import { InternalAuditCriteria } from "./internal-audit-criteria";
 import { InternalAuditScope } from "./internal-audit-scope";
@@ -368,6 +369,11 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
           {!isProgram(selected) && <AuditPlanDownload key={selected.id + "-" + selected.row_version} audit={selected} unitLabel={unit.code + " · " + unit.name} disabled={locked || !!editor || !!command} onBusyChange={value => { pending.current = value; setBusy(value); busyCallback.current(value); }} onAccessChanged={status => invalidate(new ResponseError(status))} />}
           {isProgram(selected) ? <section className="ncr-read-section"><h4>Program description</h4><p>{selected.description || "No additional description recorded."}</p></section> : <>
             <AuditDetailSections key={selected.id} disabled={busy || !!editor || !!command}
+              execution={selected.state==="in_progress"&&capabilities.includes("documents.read")?
+                <AuditActivityExecution key={selected.id+"-"+selected.row_version} audit={selected}
+                  disabled={busy || !!editor || !!command}
+                  onBusyChange={value=>{pending.current=value;setBusy(value);busyCallback.current(value)}}
+                  onAccessChanged={status=>invalidate(new ResponseError(status))}/>:undefined}
               scope={<>            <section className="ncr-read-section"><h4>Scope summary</h4><p>{selected.scope_summary || "No scope summary recorded."}</p></section>
             <InternalAuditScope key={selected.id} audit={selected} capabilities={capabilities} disabled={busy || !!editor || !!command} onBusyChange={value=>{pending.current=value;setBusy(value);busyCallback.current(value)}} onVersionChange={version=>{setSelected(current=>current?.id===selected.id?{...current,row_version:version}:current);setRecords(current=>current.map(row=>row.id===selected.id?{...row,row_version:version}:row))}} onAuditRefreshed={row=>{if(!validRecord(row as InternalAudit,"audits",unit.id)||(row as InternalAudit).id!==selected.id){invalidate(new Error("Invalid refreshed audit"));return}const current=row as InternalAudit;setSelected(current);setRecords(rows=>rows.map(item=>item.id===current.id?current:item))}} onAccessChanged={status=>invalidate(new ResponseError(status))}/>
             <InternalAuditCriteria key={selected.id} audit={selected} capabilities={capabilities} disabled={busy || !!editor || !!command} onBusyChange={value=>{pending.current=value;setBusy(value);busyCallback.current(value)}} onVersionChange={version=>{setSelected(current=>current?.id===selected.id?{...current,row_version:version}:current);setRecords(current=>current.map(row=>row.id===selected.id?{...row,row_version:version}:row))}} onAuditRefreshed={row=>{if(!validRecord(row as InternalAudit,"audits",unit.id)||(row as InternalAudit).id!==selected.id){invalidate(new Error("Invalid refreshed audit"));return}const current=row as InternalAudit;setSelected(current);setRecords(rows=>rows.map(item=>item.id===current.id?current:item))}} onAccessChanged={status=>invalidate(new ResponseError(status))}/></>}
@@ -397,7 +403,7 @@ function PlanningScope({ unit, capabilities, onAccessError, onBusyChange }: {
             {command.target === "cancelled" && <p className="ia-planning-note">Cancellation preserves this record and its history. Linked audits are not cancelled automatically.</p>}
             <fieldset disabled={busy}><label>{command.target === "cancelled" ? "Cancellation reason" : "Decision"}<textarea name="decision" maxLength={500} rows={3} required /></label><div className="ncr-form-actions"><button type="submit" className="primary-action compact-action" disabled={locked}>Confirm {command.action.toLowerCase()}</button><button type="button" className="secondary-action compact-action" onClick={() => setCommand(null)}>Keep current state</button></div></fieldset></form>}
           {terminal(selected) && <p className="qms-history-caption">This {pretty(selected.state)} record is preserved and cannot be edited.</p>}
-          {!isProgram(selected) && !["draft", "planned", "cancelled"].includes(selected.state) && <p className="qms-history-caption">The confirmed audit plan is locked. Execution evidence, findings and reporting are pending.</p>}
+          {!isProgram(selected) && !["draft", "planned", "cancelled"].includes(selected.state) && <p className="qms-history-caption">The confirmed audit plan is locked. Record activity results in Execution when assigned.</p>}
         </article>}</div>}
     </div>
   </div>;

@@ -31,8 +31,8 @@ Si se pierde la respuesta, **Refresh audit** recupera el estado guardado.
   esa reversión cuando existe un inicio. Se ensayó sobre datos sintéticos
   con restauración de la revisión 0078.
 
-Quedan pendientes las evidencias de ejecución, hallazgos, vínculo con NCR/CAPA,
-informe y cierre.
+El siguiente paso es [registrar la ejecución de cada actividad](INTERNAL_AUDIT_EXECUTION.md).
+Quedan pendientes los hallazgos, el vínculo con NCR/CAPA, el informe y el cierre.
 
 ## Capturas
 
