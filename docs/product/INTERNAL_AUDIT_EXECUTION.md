@@ -27,7 +27,8 @@ ficha permite contrastar el último registro antes de enviar la corrección.
 - La migración 0080 agrega una tabla con RLS forzada y una clave compuesta
   hacia la agenda. Su reversión se detiene si hay resultados persistidos.
 
-Quedan pendientes los hallazgos, los vínculos a NCR/CAPA, el informe y el cierre.
+Una actividad completada puede originar un [hallazgo con criterio y evidencia](INTERNAL_AUDIT_FINDINGS.md).
+Quedan pendientes los vínculos a NCR/CAPA, el informe y el cierre.
 
 ## Capturas sintéticas
 

@@ -180,6 +180,7 @@ def reset_process_records() -> None:
                 "TRUNCATE qms_party_risk_links, qms_party_process_links, qms_party_document_links, "
                 "qms_party_evidence_links, qms_project_document_links, qms_project_evidence_links, "
                 "qms_audit_competence_reviews, qms_audit_execution_grant_projection, "
+                "qms_audit_findings, qms_audit_activity_results, "
                 "qms_audit_agenda_items, qms_audit_criteria, qms_audit_scopes, "
                 "qms_capa_control_links, qms_capa_evidence_links, qms_capa_document_links, "
                 "qms_capa_effectiveness_reviews, qms_capa_actions, qms_capas, "

@@ -3,6 +3,8 @@
 import { ClipboardCheck, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { AuditFindings } from "./audit-findings";
+
 type Audit = { id: string; unit_id: string; row_version: number };
 type Result = {
   id: string; agenda_item_id: string; audit_id: string; unit_id: string;
@@ -237,6 +239,9 @@ export function AuditActivityExecution({ audit, disabled, onBusyChange, onAccess
           {item.latest && !draft && <button type="button" className="secondary-action compact-action"
             onClick={() => void openHistory(item, 0)} disabled={disabled || busy}>View result history</button>}
         </div>
+        {item.latest && <AuditFindings auditId={id} unitId={unit_id} itemId={item.id} actorId={page.actor_user_id}
+          resultId={item.latest.id} disabled={disabled || busy || !!draft}
+          onBusyChange={onBusyChange} onAccessChanged={onAccessChanged}/>}
         {history?.itemId === item.id && <section aria-label={`Result history for ${item.title}`}>
           <ol className="related-capa-list">{history.results.slice(0, 20).map(result => <li key={result.id}><ResultDetails result={result} historical/></li>)}</ol>
           <div className="ncr-form-actions">

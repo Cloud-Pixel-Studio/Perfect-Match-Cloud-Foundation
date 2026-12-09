@@ -33,16 +33,25 @@ const receipt = {
 
 const activity = "88888888-8888-4888-8888-888888888888";
 const evidence = "99999999-9999-4999-8999-999999999999";
+const findingResult = "99999999-9999-4999-8999-999999999998";
+const findingCriterion = "99999999-9999-4999-8999-999999999997";
 type MockResult = Record<string, unknown> & { id: string };
-async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader") {
+async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader" | "findings" | "findings-reader") {
   const caps = ["audits.read", ...(mode === "read-only" ? [] : ["audits.review", "documents.read"])];
-  const executing = mode.startsWith("execution");
-  const isLead = mode === "lead" || mode === "lead-recover" || mode === "execution" || mode === "execution-retry";
+  const showingFindings = mode.startsWith("findings");
+  const executing = mode.startsWith("execution") || showingFindings;
+  const isLead = mode === "lead" || mode === "lead-recover" || mode === "execution" || mode === "execution-retry" || mode === "findings";
   const actor = isLead ? lead : reviewer;
   const state = {
-    writes: [] as unknown[], results: [] as MockResult[], confirmed: isLead || executing,
+    writes: [] as unknown[], results: [] as MockResult[], findings: [] as MockResult[], confirmed: isLead || executing,
     attemptRejected: false, started: executing,
   };
+  if (showingFindings) state.results.push({
+    id: findingResult, agenda_item_id: activity, audit_id: audit, unit_id: unit, source_audit_version: 8,
+    result_version: 1, outcome: "completed", notes: "Sample inspected.", actor_user_id: lead,
+    actor_name_snapshot: "Riley Park", recorded_at: timestamp, document_revision_id: evidence,
+    document_code_snapshot: "RCV-22", document_revision_snapshot: "3",
+  });
   const auditRecord = () => state.started ? {
     ...scheduled, state: "in_progress", row_version: 8,
     start_readiness_id: receipt.id, actual_start: timestamp.slice(0, 10),
@@ -53,6 +62,35 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
     const ok = (json: unknown, status = 200) => route.fulfill({
       json, status, headers: { "X-Tenant-ID": tenant },
     });
+    if (path.endsWith("/findings/criteria")) return ok([
+      { id: findingCriterion, title: "Record receiving decisions", reference: "RCV-01" },
+    ]);
+    if (path.endsWith("/findings")) {
+      if (request.method() === "GET") return ok({
+        audit_id: audit, unit_id: unit, agenda_item_id: activity, actor_id: actor,
+        latest_result_id: findingResult, can_record: isLead, can_withdraw: isLead,
+        items: state.findings, has_more: false,
+      });
+      const body = request.postDataJSON() as MockResult;
+      state.writes.push(body);
+      const previous = state.findings.find(row => row.id === body.id);
+      if (previous) return ok(previous, 201);
+      const row = { ...body, audit_id: audit, unit_id: unit, agenda_item_id: activity,
+        source_result_version: 1, criterion_title: "Record receiving decisions", criterion_reference: "RCV-01",
+        author_id: lead, author_name: "Riley Park", recorded_at: timestamp, withdrawn_at: null, withdrawal_reason: null };
+      state.findings.unshift(row);
+      return ok(row, 201);
+    }
+    if (path.includes("/findings/") && path.endsWith("/withdraw")) {
+      const id = path.split("/").at(-2);
+      const row = state.findings.find(finding => finding.id === id);
+      if (!row) return ok({}, 404);
+      const body = request.postDataJSON() as { reason: string };
+      state.writes.push(body);
+      row.withdrawn_at = timestamp;
+      row.withdrawal_reason = body.reason;
+      return ok(row);
+    }
     if (path.endsWith("/execution")) return ok({
       audit_id: audit, unit_id: unit, audit_version: 8, actor_user_id: actor, has_more: false,
       items: [{ id: activity, sequence: 10, title: "Sample receiving reports", auditor_name: "Riley Park",
@@ -310,5 +348,54 @@ test("an audit reader with document access cannot record another auditor's activ
   const results = workspace.getByRole("region", { name: "Activity results" });
   await expect(results.getByText("Sample receiving reports", { exact: false })).toBeVisible();
   await expect(results.getByRole("button", { name: "Record result", exact: true })).toHaveCount(0);
+  expect(state.writes).toEqual([]);
+});
+
+for (const screen of [
+  { width: 320, height: 850, scheme: "dark", label: "mobile-dark" },
+  { width: 1280, height: 900, scheme: "light", label: "desktop-light" },
+] as const) {
+  test(`audit findings preserve their criterion and execution source on ${screen.label}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: screen.width, height: screen.height });
+    await page.emulateMedia({ colorScheme: screen.scheme });
+    const { workspace, state } = await fixture(page, "findings");
+    await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+    const results = workspace.getByRole("region", { name: "Activity results" });
+    await results.getByText("Findings", { exact: true }).click();
+    await results.getByRole("button", { name: "Record finding", exact: true }).press("Enter");
+    const form = results.getByRole("form", { name: "Finding draft" });
+    await form.getByRole("combobox", { name: "Criterion", exact: true }).selectOption(findingCriterion);
+    await form.getByRole("combobox", { name: "Classification", exact: true }).selectOption("nonconformity");
+    await form.getByLabel("Finding title").fill("Incomplete receiving records");
+    await form.getByLabel("Observations", { exact: true }).fill("Two samples omitted the required inspection disposition.");
+    expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await form.getByRole("button", { name: "Save finding" }).press("Enter");
+    await expect(results.getByText("Finding recorded.", { exact: true })).toBeVisible();
+    await expect(results.getByText("Criterion · RCV-01 · Record receiving decisions")).toBeVisible();
+    await expect(results.getByText("Result 1", { exact: true })).toBeVisible();
+    expect(state.writes[0]).toMatchObject({ source_result_id: findingResult, criterion_id: findingCriterion, classification: "nonconformity" });
+    const axe = await new AxeBuilder({ page }).include(".ia-detail-sections")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+    const screenshot = info.outputPath(`audit-finding-${screen.label}.png`);
+    const capture = screen.width === 320 ? results.getByText("Findings", { exact: true }).locator("..") : results;
+    await capture.screenshot({ path: screenshot, animations: "disabled" });
+    await info.attach("finding with criterion and source", { path: screenshot, contentType: "image/png" });
+    await results.getByRole("button", { name: "Withdraw finding", exact: true }).click();
+    await results.getByLabel("Withdrawal reason").fill("The reviewer reconciled the sample identifiers.");
+    await results.getByRole("button", { name: "Confirm withdrawal" }).click();
+    await expect(results.getByText("Nonconformity · Withdrawn")).toBeVisible();
+    await expect(results.getByText(/Withdrawal · The reviewer reconciled/)).toBeVisible();
+    await expect(results.getByText("Incomplete receiving records", { exact: true })).toBeVisible();
+  });
+}
+
+test("an audit reader can open findings and has no recording command", async ({ page }) => {
+  const { workspace, state } = await fixture(page, "findings-reader");
+  await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+  const results = workspace.getByRole("region", { name: "Activity results" });
+  await results.getByText("Findings", { exact: true }).click();
+  await expect(results.getByText("No findings recorded for this activity.")).toBeVisible();
+  await expect(results.getByRole("button", { name: "Record finding", exact: true })).toHaveCount(0);
   expect(state.writes).toEqual([]);
 });

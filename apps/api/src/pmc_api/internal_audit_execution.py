@@ -180,6 +180,16 @@ ORDER BY result_version DESC LIMIT :limit OFFSET :offset
     return [ActivityResult.model_validate(row) for row in rows]
 
 
+def _lock_activity(db: Session, item_id: UUID) -> None:
+    db.execute(
+        text(
+            "SELECT pg_advisory_xact_lock(hashtextextended("
+            "'audit-activity-result:'||CAST(:item AS text),0))"
+        ),
+        {"item": item_id},
+    )
+
+
 @router.post(
     "/{audit_id}/execution/{item_id}/results", status_code=201, dependencies=[Depends(require_csrf)]
 )
@@ -211,13 +221,7 @@ def record_result(
         "document": body.document_revision_id,
     }
     try:
-        db.execute(
-            text(
-                "SELECT pg_advisory_xact_lock(hashtextextended("
-                "'audit-activity-result:'||CAST(:item AS text),0))"
-            ),
-            {"item": item_id},
-        )
+        _lock_activity(db, item_id)
         require_capability(db, "audits.execute", parent.unit_id)
         previous = (
             db.execute(
