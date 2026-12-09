@@ -77,4 +77,5 @@ export PMC_LOGIN_TRANSACTION_KEY="$login_transaction_key"
   fi
   echo "Protected audit start history blocked destructive downgrade: PASS"
   uv run --no-sync pytest -m internal_audit_integrity tests/test_internal_audit_execution_integrity.py
+  uv run --no-sync pytest -m internal_audit_integrity tests/test_internal_audit_findings_integrity.py
 )
