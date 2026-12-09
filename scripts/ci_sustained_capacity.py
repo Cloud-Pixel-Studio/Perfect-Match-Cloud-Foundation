@@ -347,6 +347,11 @@ def probe(env_file: Path) -> tuple[list[dict], dict, bool]:
 def main() -> int:
     require(len(sys.argv) == 1, "the synthetic workload accepts no target or profile arguments")
     sha, run_id, env_file = validate_runner(dict(os.environ))
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    require(
+        attempt.isascii() and attempt.isdecimal() and not attempt.startswith("0"),
+        "hosted workflow attempt required",
+    )
     require(
         not os.environ.get("DOCKER_HOST")
         and not os.environ.get("DOCKER_CONTEXT")
@@ -366,6 +371,7 @@ def main() -> int:
             "schema_version": 1,
             "source_sha": sha,
             "workflow_run_id": run_id,
+            "workflow_run_attempt": attempt,
             "synthetic": True,
             "production_authorized": False,
             "profile": "scheduled_authenticated_reads_and_draft_creation",

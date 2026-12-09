@@ -287,8 +287,9 @@ jobs:
             test "$CAPACITY_OUTCOME" = success
             jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" '.source_sha == $sha and .workflow_run_id == $run and .passed == true and [.tiers[].concurrent_sessions] == [2,8,16]' artifacts/authenticated-capacity.json >/dev/null
             test "$SUSTAINED_OUTCOME" = success
-            jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" '
+            jq -e --arg sha "$IMAGE_TAG" --arg run "$RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '
               .source_sha == $sha and .workflow_run_id == $run and .passed == true
+              and .workflow_run_attempt == $attempt
               and .seconds_per_stage == 60
               and ([.stages[].offered_requests_per_second] == [25,50,75])
               and ([.stages[].requests_dispatched] == [1500,3000,4500])
@@ -354,11 +355,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: foundation-security-sarif
+          name: foundation-security-sarif-attempt-${{ github.run_attempt }}
           path: artifacts/*.sarif
       - name: Upload final release evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: foundation-security-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          name: foundation-security-evidence-${{ github.event.pull_request.head.sha || github.sha }}-attempt-${{ github.run_attempt }}
           path: artifacts

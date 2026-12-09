@@ -18,6 +18,7 @@ Un segundo perfil programa 9.000 llegadas en tres etapas de 60 segundos a 25, 50
 - La empresa autorizada crea 360 borradores únicos. El ensayo lee todas las páginas del registro y de la bitácora y coteja los recibos con los 360 eventos del autor. Cada registro debe existir una sola vez y conservar empresa, unidad, proceso y estado.
 - La otra empresa recibe las 180 denegaciones de creación esperadas y sigue sin acceder al PDF privado.
 - El recibo agrega picos de CPU y memoria de los contenedores y conexiones, actividad y esperas por bloqueo de PostgreSQL. Exige al menos diez muestras por etapa. Las mediciones por muestreo pueden omitir picos breves.
+- GitHub nombra los artefactos por intento. El control coteja commit, corrida e intento con el recibo para conservar la trazabilidad de las repeticiones.
 
 Ambos perfiles excluyen el tiempo de inicio de sesión. Los umbrales son de regresión para CI. La capacidad comercial requiere un ensayo más largo, archivos de tamaños representativos y recursos acordes con la infraestructura contratada.
 

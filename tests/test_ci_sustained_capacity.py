@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -150,6 +151,25 @@ class SustainedCapacityTest(unittest.TestCase):
             owner = capacity.Session(client, "tenant-a", "owner")
             with self.assertRaisesRegex(capacity.ProbeError, "repeated audit cursor"):
                 capacity.read_audit_pages(owner, 3)
+
+    def test_receipt_tracks_the_exact_workflow_attempt(self):
+        tests = sys.argv[:1]
+        with (
+            patch.object(capacity.sys, "argv", tests),
+            patch.object(
+                capacity, "validate_runner", return_value=("a" * 40, "42", Path("fixture"))
+            ),
+            patch.object(capacity, "docker", return_value="default") as docker,
+            patch.object(capacity, "probe", return_value=([], {}, False)),
+            patch.object(capacity, "write_atomic") as write,
+            patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "01"}, clear=True),
+        ):
+            with self.assertRaisesRegex(capacity.ProbeError, "workflow attempt"):
+                capacity.main()
+            docker.assert_not_called()
+            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            self.assertEqual(capacity.main(), 1)
+        self.assertEqual(write.call_args.args[1]["workflow_run_attempt"], "2")
 
     def test_scheduler_records_exhausted_sessions_without_queuing_requests(self):
         def limited(_client, request):
