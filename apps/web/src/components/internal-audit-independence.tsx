@@ -3,6 +3,8 @@
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { AuditReadinessConfirmation } from "./audit-readiness-confirmation";
+
 type Audit = {id:string;unit_id:string;code:string;state:string;row_version:number};
 type Review = {id:string;audit_id:string;unit_id:string;review_version:number;source_audit_version:number;decision:string;notes:string;independence_attested:boolean;reviewer_user_id:string;reviewer_name_snapshot:string;lead_auditor_user_id:string|null;created_at:string};
 type Check = {code:string;label:string;status:string;detail:string};
@@ -50,7 +52,7 @@ export function InternalAuditIndependence({audit,capabilities,disabled,onBusyCha
   }catch(cause){if(token===operations.current){if(!received)setBlocked(true);setError(message(cause))}}finally{if(token===operations.current){pending.current=false;setBusy(false);callbacks.current.onBusyChange(false)}}
  }
  if(!canRead)return null;
- return <section className="ncr-read-section" aria-labelledby={heading} aria-busy={loading||busy}>
+ return <><section className="ncr-read-section" aria-labelledby={heading} aria-busy={loading||busy}>
   <div className="related-capas-heading"><div><h4 id={heading}><ShieldCheck size={17} aria-hidden="true"/> Independence and preparation</h4><p>Record a separate reviewer assessment against this exact plan. Preparation checks do not authorize execution.</p></div><button type="button" className="icon-button" aria-label="Refresh independence" disabled={busy||disabled} onClick={()=>void reconcile()}><RefreshCw size={16} aria-hidden="true"/></button></div>
   {error&&<p className="error-notice" role="alert">{error}</p>}{notice&&<p role="status" className="success-notice">{notice}</p>}
   {loading?<div className="related-capa-loading" role="status" aria-label="Loading independence review"><span aria-hidden="true"/></div>:data&&<>
@@ -64,5 +66,11 @@ export function InternalAuditIndependence({audit,capabilities,disabled,onBusyCha
   {staleEditor&&<p className="error-notice" role="alert">Independence history changed while this draft was open. Refresh independence before recording a decision.</p>}
   {editor&&formData&&<form className="ncr-editor" aria-label={editor==="withdraw"?"Withdraw independence assessment":"Record independence assessment"} onSubmit={event=>{event.preventDefault();const form=new FormData(event.currentTarget);const notes=String(form.get("notes")??"").trim();if(!notes){setError("Provide the assessment rationale.");return}void submit({decision:editor==="withdraw"?"withdrawn":String(form.get("decision")??"confirmed"),notes,independence_attested:editor!=="withdraw"&&form.get("attested")==="on"})}}><fieldset className="ncr-editor-content" disabled={busy||disabled||blocked||loading||staleEditor}><p className="qms-history-caption">Plan version {formData.audit_version} · Review version {formData.review_version}. Creator, lead and active team members cannot review this plan. Process ownership and other relationships require an explicit human assessment.</p>{editor==="assess"&&<label>Assessment decision<select name="decision" aria-label="Assessment decision"><option value="confirmed">Confirm independence assessment</option><option value="override">Document conflict exception and mitigation</option></select></label>}<label>Assessment rationale<textarea name="notes" aria-label="Assessment rationale" required maxLength={2000} rows={4}/></label>{editor==="assess"&&<label className="ncr-check"><input type="checkbox" name="attested" required/>I am outside the audit team and have assessed process ownership, conflicts and any documented mitigations.</label>}<div className="ncr-form-actions"><button type="submit" className="primary-action compact-action">Save independence decision</button><button type="button" className="secondary-action compact-action" onClick={()=>setEditor(null)}>Cancel independence editing</button></div></fieldset></form>}
   <details className="ncr-timeline" aria-busy={loading}><summary>Independence review history</summary>{loading?<div className="related-capa-loading" role="status" aria-label="Loading review history"><span aria-hidden="true"/></div>:history.length?<ol className="related-capa-list">{history.map(row=><li key={row.id}><div><strong>Review {row.review_version} · {row.decision}</strong><span>{row.reviewer_name_snapshot} · Plan version {row.source_audit_version}</span><span className="ia-scope-summary">{row.notes}</span><small>{new Date(row.created_at).toLocaleString()}</small></div></li>)}</ol>:<p className="qms-history-caption">No recorded assessments on this page.</p>}<div className="ia-pagination"><button type="button" className="secondary-action compact-action" disabled={!!editor||loading||!offset||busy||disabled} onClick={()=>setOffset(value=>Math.max(0,value-20))}>Previous reviews</button><span>Page {offset/20+1}</span><button type="button" className="secondary-action compact-action" disabled={!!editor||loading||!next||busy||disabled} onClick={()=>setOffset(value=>value+20)}>More reviews</button></div></details>
- </section>;
+ </section>
+  {data&&data.review_version>0&&<AuditReadinessConfirmation
+    key={`${audit.id}-${audit.row_version}-${data.review_version}-${refreshKey}`}
+    audit={audit} actorId={data.actor_user_id} reviewVersion={data.review_version}
+    disabled={disabled||busy||loading||blocked||!!editor} onBusyChange={onBusyChange}
+    onAccessChanged={onAccessChanged}/>}
+ </>;
 }
