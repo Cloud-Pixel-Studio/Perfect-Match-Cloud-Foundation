@@ -266,6 +266,7 @@ INTERNAL_AUDIT_FIELDS = frozenset(
         "finding_id",
         "finding_criterion_id",
         "finding_result_id",
+        "finding_ncr_id",
         "finding_classification",
         "finding_title_hash",
         "finding_observations_hash",

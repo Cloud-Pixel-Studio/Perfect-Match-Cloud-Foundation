@@ -2,6 +2,8 @@
 
 import { AlertTriangle, ArrowLeft, ChevronRight, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { WorkspaceTarget } from "../lib/workspace-navigation";
+import { NCRAuditOrigin } from "./ncr-audit-origin";
 import { NCRLinks } from "./ncr-links";
 import { RecordWorkspaceSkeleton } from "./record-workspace-skeleton";
 import { RelatedCAPAs } from "./related-capas";
@@ -122,8 +124,13 @@ function NCRFields({ record, members, memberNames, processes }: {
   </>;
 }
 
-export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUnitChange }: { onAccessDenied?: () => void; preferredUnitId?: string; onUnitChange?: (unitId: string) => void }) {
+export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUnitChange, target }: {
+  onAccessDenied?: () => void; preferredUnitId?: string; onUnitChange?: (unitId: string) => void;
+  target?: WorkspaceTarget | null;
+}) {
   const [initialPreferredUnitId] = useState(preferredUnitId ?? "");
+  const [linkedId, setLinkedId] = useState(target?.source === "audit_finding" ? target.recordId : "");
+  const [registerSize, setRegisterSize] = useState(0);
   const [units, setUnits] = useState<Unit[]>([]);
   const [unitId, setUnitId] = useState("");
   const [caps, setCaps] = useState<string[]>([]);
@@ -184,7 +191,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
 
   const invalidate = useCallback(() => {
     ++epoch.current; ++mutation.current;
-    setCaps([]); setRows([]); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false);
+    setCaps([]); setRows([]); setLinkedId(""); setSelectedId(""); setReadingCase(false); setCreating(false); setEditing(false);
     setProcesses([]); setMembers([]); setMemberNames({}); setProcessNames({});
     setError(""); setNotice(""); setLoading(true); setTransitionTarget("");
     setProcessSearch(""); setMemberSearch(""); setProcessOffset(0); setMemberOffset(0);
@@ -208,7 +215,21 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
         const data = await read<Nonconformity[]>(`/nonconformities?${params}`, controller.signal);
         if (revision !== epoch.current || controller.signal.aborted) return;
         if (!Array.isArray(data) || data.some(row => row?.unit_id !== unitId)) throw new Error("scope");
-        setRows(data); setSelectedId((current) => data.some((row) => row.id === current) ? current : data[0]?.id ?? "");
+        setRegisterSize(data.length);
+        if (linkedId && unitId === target?.unitId) {
+          const linked = await read<Nonconformity>(`/nonconformities/${linkedId}`, controller.signal);
+          if (revision !== epoch.current || controller.signal.aborted) return;
+          if (linked.id !== linkedId || linked.unit_id !== unitId) throw new Error("scope");
+          setRows(data.some(row => row.id === linked.id) ? data : [linked, ...data]);
+          setSelectedId(linked.id);
+          setReadingCase(true);
+          window.requestAnimationFrame(() => detailTitle.current?.focus());
+        } else if (linkedId) {
+          throw new Error("404");
+        } else {
+          setRows(data);
+          setSelectedId(current => data.some(row => row.id === current) ? current : data[0]?.id ?? "");
+        }
       }).catch((cause) => {
         if (revision !== epoch.current || controller.signal.aborted) return;
         setRows([]); setSelectedId(""); setReadingCase(false); setError(errorMessage(cause));
@@ -219,7 +240,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
       }).finally(() => { if (revision === epoch.current && !controller.signal.aborted) setLoading(false); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [unitId, query, refresh]);
+  }, [unitId, query, refresh, linkedId, target?.unitId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -313,7 +334,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
 
   function openCase(id: string) {
     if (id !== selectedId) {
-      setSelectedId(id); setEditing(false); setTransitionTarget(""); setError("");
+      setLinkedId(""); setSelectedId(id); setEditing(false); setTransitionTarget(""); setError("");
     }
     setCreating(false);
     setReadingCase(true);
@@ -338,7 +359,7 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
         invalidate(); setUnitId(event.target.value); onUnitChange?.(event.target.value); setSearch(""); setStateFilter(""); setSourceFilter(""); setSeverityFilter("");
         setQuery({ q: "", state: "", source_type: "", severity: "", offset: 0 });
       }}><option value="">Select a unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
-      {canRead && <form className="ncr-register-search" onSubmit={(event) => { event.preventDefault(); setReadingCase(false); setEditing(false); setCreating(false); setQuery({ q: search.trim(), state: stateFilter, source_type: sourceFilter, severity: severityFilter, offset: 0 }); }}>
+      {canRead && <form className="ncr-register-search" onSubmit={(event) => { event.preventDefault(); setLinkedId(""); setReadingCase(false); setEditing(false); setCreating(false); setQuery({ q: search.trim(), state: stateFilter, source_type: sourceFilter, severity: severityFilter, offset: 0 }); }}>
         <label>Find by code or title<input value={search} maxLength={160} onChange={(event) => setSearch(event.target.value)} /></label>
         <button className="secondary-action compact-action" type="submit" disabled={loading}>Search records</button>
         <details className="ncr-register-filters"><summary><SlidersHorizontal size={16} aria-hidden="true" />Filters{appliedFilterCount > 0 && <span>{appliedFilterCount} applied</span>}</summary>
@@ -373,10 +394,10 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
               <ChevronRight className="ncr-case-row-arrow" size={16} aria-hidden="true" />
             </button></li>;
           })}</ul> : <p className="ncr-empty">No records match this scope and search.</p>}
-          {(query.offset > 0 || rows.length >= 50) && <nav className="ncr-pagination" aria-label="Nonconformity register pages">
-            <button type="button" disabled={busy || query.offset === 0} onClick={() => { setReadingCase(false); setEditing(false); setCreating(false); setQuery({ ...query, offset: Math.max(0, query.offset - 50) }); }}>Previous</button>
+          {(query.offset > 0 || registerSize >= 50) && <nav className="ncr-pagination" aria-label="Nonconformity register pages">
+            <button type="button" disabled={busy || query.offset === 0} onClick={() => { setLinkedId(""); setReadingCase(false); setEditing(false); setCreating(false); setQuery({ ...query, offset: Math.max(0, query.offset - 50) }); }}>Previous</button>
             <span>Page {Math.floor(query.offset / 50) + 1}</span>
-            <button type="button" disabled={busy || rows.length < 50 || query.offset >= 1_000_000} onClick={() => { setReadingCase(false); setEditing(false); setCreating(false); setQuery({ ...query, offset: query.offset + 50 }); }}>Next</button>
+            <button type="button" disabled={busy || registerSize < 50 || query.offset >= 1_000_000} onClick={() => { setLinkedId(""); setReadingCase(false); setEditing(false); setCreating(false); setQuery({ ...query, offset: query.offset + 50 }); }}>Next</button>
           </nav>}
         </aside>
         {selected && <article className="ncr-detail ncr-case-detail" key={selected.id} aria-labelledby="ncr-case-title">
@@ -399,6 +420,8 @@ export function NonconformitiesWorkspace({ onAccessDenied, preferredUnitId, onUn
           </dl>
           {editing && canManage && !terminal(selected.state) && <form className="ncr-editor" onSubmit={(event) => void submitRecord(event, selected)}><h4>Edit {selected.code}</h4>{referenceSearch()}<fieldset className="ncr-editor-content" disabled={busy || referenceBusy}><NCRFields record={selected} members={members} memberNames={memberNames} processes={processes} /><div className="ncr-form-actions"><button className="primary-action compact-action" type="submit">Save record</button></div></fieldset></form>}
           <p className="ncr-description">{selected.description}</p>
+          {caps.includes("audits.read") && caps.includes("documents.read") &&
+            <NCRAuditOrigin key={selected.id} ncrId={selected.id} />}
           <dl className="ncr-metadata"><div><dt>Process</dt><dd>{processNames[selected.process_id] ?? "Linked process"}</dd></div><div><dt>Detected</dt><dd>{dateLabel(selected.detected_date)}</dd></div><div><dt>Detected by</dt><dd>{memberName(selected.detected_by_user_id)}</dd></div></dl>
           <section className="ncr-read-section"><h4>Containment</h4><p>{selected.containment_action || "No containment action recorded."}</p><dl className="ncr-metadata"><div><dt>Responsible person</dt><dd>{memberName(selected.containment_owner_user_id)}</dd></div><div><dt>Completed on</dt><dd>{dateLabel(selected.containment_date)}</dd></div></dl></section>
           <details className="ncr-timeline"><summary>Investigation and disposition</summary><dl className="ncr-narratives"><div><dt>Root cause summary</dt><dd>{selected.root_cause_summary || "Not recorded"}</dd></div><div><dt>Disposition</dt><dd>{selected.disposition ? label(selected.disposition) : "Not decided"}</dd></div><div><dt>Disposition notes</dt><dd>{selected.disposition_notes || "Not recorded"}</dd></div><div><dt>Closure notes</dt><dd>{selected.closure_notes || "Not recorded"}</dd></div>{selected.cancellation_reason && <div><dt>Cancellation reason</dt><dd>{selected.cancellation_reason}</dd></div>}</dl></details>

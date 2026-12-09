@@ -87,6 +87,7 @@ button, input, select { font: inherit; }
 .ncr-case-meta .ncr-case-state { color: var(--pm-primary-strong); background: var(--pm-primary-soft); }
 .ncr-case-meta :is(.ncr-severity.major, .ncr-severity.critical) { color: var(--pm-accent-strong); background: var(--pm-accent-soft); }
 .case-workspace .ncr-case-back { display: none; }
+.ncr-detail { color: var(--pm-text); }
 .ncr-case-detail :is(.ncr-detail-heading, .risk-detail-heading) h3 { font-size: clamp(var(--pm-text-lg), 2.4vw, var(--pm-text-xl)); letter-spacing: -.025em; }
 .ncr-case-detail .ncr-case-priority { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pm-space-2); }
 .ncr-case-priority small { display: block; margin-top: var(--pm-space-1); }

@@ -29,7 +29,7 @@ export type WorkspaceItem = {
 
 export type WorkspaceSection = { label: string; items: WorkspaceItem[] };
 
-export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review" | "employee_training";
+export type WorkspaceTargetSource = "workflow" | "capa" | "control_activity" | "evidence_review" | "employee_training" | "audit_finding";
 
 export type WorkspaceTarget = {
   recordId: string;
@@ -41,7 +41,7 @@ export type WorkspaceTarget = {
 
 const targetKeys = ["pm_record", "pm_subrecord", "pm_source", "pm_unit", "pm_process"] as const;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review", "employee_training"]);
+const targetSources = new Set<WorkspaceTargetSource>(["workflow", "capa", "control_activity", "evidence_review", "employee_training", "audit_finding"]);
 
 const permissionsWorkspace: WorkspaceItem = {
   id: "permissions", label: "Permissions", description: "Grant explicit QMS responsibilities.", hash: "qms-access-heading",

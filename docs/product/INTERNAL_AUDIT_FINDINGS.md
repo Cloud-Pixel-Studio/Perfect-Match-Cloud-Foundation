@@ -30,8 +30,10 @@ mismos datos recupera la operación original.
 - La migración 0081 añade la tabla de hallazgos y sus referencias.
   Bloquea la reversión cuando hay hallazgos.
 
-Quedan pendientes la apertura de NCR/CAPA desde un hallazgo, el informe y el
-cierre de la auditoría.
+Un hallazgo de tipo no conformidad puede originar una NCR desde el mismo panel.
+La ficha de la NCR permite continuar hacia CAPA. Véase la
+[guía de no conformidades originadas en auditoría](INTERNAL_AUDIT_NCR.md).
+Quedan pendientes el informe y el cierre de la auditoría.
 
 ## Capturas sintéticas
 
