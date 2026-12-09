@@ -156,6 +156,7 @@ class InternalAuditResponse(InternalAuditInput):
     tenant_id: UUID
     actual_start: date | None
     actual_end: date | None
+    start_readiness_id: UUID | None
     independence_status: str
     independence_notes: str
     independence_reviewed_by_user_id: UUID | None
@@ -244,6 +245,8 @@ def _audit_values(row: QMSInternalAudit) -> dict[str, object]:
         independence_notes_hash=_hash(row.independence_notes),
         cancellation_reason_hash=_hash(row.cancellation_reason),
     )
+    if row.start_readiness_id is not None:
+        values["start_readiness_id"] = str(row.start_readiness_id)
     return values
 
 

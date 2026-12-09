@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { AuditReadinessConfirmation } from "./audit-readiness-confirmation";
 
-type Audit = {id:string;unit_id:string;code:string;state:string;row_version:number};
+type Audit = {id:string;unit_id:string;code:string;state:string;row_version:number;start_readiness_id?:string|null};
 type Review = {id:string;audit_id:string;unit_id:string;review_version:number;source_audit_version:number;decision:string;notes:string;independence_attested:boolean;reviewer_user_id:string;reviewer_name_snapshot:string;lead_auditor_user_id:string|null;created_at:string};
 type Check = {code:string;label:string;status:string;detail:string};
 type Authority = {status:string;planned_auditors:number|null;authorized_auditors:number|null};
@@ -28,7 +28,7 @@ function validAuthority(value:Authority){
 function validSummary(data:Summary,audit:Audit){return data&&validAuthority(data.execution_authority)&&data.audit_id===audit.id&&data.unit_id===audit.unit_id&&data.audit_version===audit.row_version&&typeof data.actor_user_id==="string"&&uuid.test(data.actor_user_id)&&Number.isInteger(data.review_version)&&data.review_version>=0&&(data.review_version===0?data.latest_review===null:validReview(data.latest_review as Review,audit)&&data.latest_review?.review_version===data.review_version)&&typeof data.review_current==="boolean"&&(!data.review_current||(data.latest_review?.source_audit_version===audit.row_version&&data.latest_review.decision!=="withdrawn"&&audit.state==="planned"))&&typeof data.can_review==="boolean"&&typeof data.can_withdraw==="boolean"&&Array.isArray(data.review_blockers)&&data.review_blockers.every(item=>typeof item==="string")&&data.ready_for_execution===false&&Array.isArray(data.checks)&&data.checks.length===checkCodes.length&&new Set(data.checks.map(item=>item.code)).size===checkCodes.length&&data.checks.find(item=>item.code==="execution_authority")?.status===data.execution_authority.status&&data.checks.every(item=>item&&checkCodes.includes(item.code)&&typeof item.label==="string"&&typeof item.detail==="string"&&["passed","blocked","unverified"].includes(item.status));}
 async function read<T>(path:string,signal?:AbortSignal):Promise<T>{const response=await fetch(api+path,{credentials:"include",signal});if(response.status!==200)throw new AccessError(response.status);return await response.json() as T;}
 
-export function InternalAuditIndependence({audit,capabilities,disabled,onBusyChange,onAuditRefreshed,onAccessChanged,refreshKey=0}:{audit:Audit;capabilities:string[];disabled:boolean;onBusyChange:(value:boolean)=>void;onAuditRefreshed:(row:Audit)=>void;onAccessChanged:(status:number)=>void;refreshKey?:number}){
+export function InternalAuditIndependence({audit,capabilities,disabled,onBusyChange,onAuditRefreshed,onAuditStarted,onAccessChanged,refreshKey=0}:{audit:Audit;capabilities:string[];disabled:boolean;onBusyChange:(value:boolean)=>void;onAuditRefreshed:(row:Audit)=>void;onAuditStarted:(row:Audit)=>void;onAccessChanged:(status:number)=>void;refreshKey?:number}){
  const heading=useId();const [data,setData]=useState<Summary|null>(null),[history,setHistory]=useState<Review[]>([]),[offset,setOffset]=useState(0),[next,setNext]=useState(false),[refresh,setRefresh]=useState(0),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[blocked,setBlocked]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[editor,setEditor]=useState<"assess"|"withdraw"|null>(null);
  const [editorData,setEditorData]=useState<Summary|null>(null);
  const formData=editorData??data;
@@ -56,7 +56,7 @@ export function InternalAuditIndependence({audit,capabilities,disabled,onBusyCha
   <div className="related-capas-heading"><div><h4 id={heading}><ShieldCheck size={17} aria-hidden="true"/> Independence and preparation</h4><p>Record a separate reviewer assessment against this exact plan. Preparation checks do not authorize execution.</p></div><button type="button" className="icon-button" aria-label="Refresh independence" disabled={busy||disabled} onClick={()=>void reconcile()}><RefreshCw size={16} aria-hidden="true"/></button></div>
   {error&&<p className="error-notice" role="alert">{error}</p>}{notice&&<p role="status" className="success-notice">{notice}</p>}
   {loading?<div className="related-capa-loading" role="status" aria-label="Loading independence review"><span aria-hidden="true"/></div>:data&&<>
-   <dl className="ncr-metadata"><div><dt>Recorded assessment</dt><dd>{data.latest_review?data.latest_review.decision==="withdrawn"?"Withdrawn":data.review_current?data.latest_review.decision==="override"?"Documented override":"Confirmed assessment":"Outdated assessment":"Not reviewed"}</dd></div><div><dt>Planning version</dt><dd>{data.audit_version}</dd></div><div><dt>Review history version</dt><dd>{data.review_version}</dd></div><div><dt>Execution</dt><dd>Blocked</dd></div></dl>
+   <dl className="ncr-metadata"><div><dt>Recorded assessment</dt><dd>{data.latest_review?data.latest_review.decision==="withdrawn"?"Withdrawn":audit.state==="in_progress"?"Assessment used at start":data.review_current?data.latest_review.decision==="override"?"Documented override":"Confirmed assessment":"Outdated assessment":"Not reviewed"}</dd></div><div><dt>Planning version</dt><dd>{data.audit_version}</dd></div><div><dt>Review history version</dt><dd>{data.review_version}</dd></div><div><dt>Execution</dt><dd>{audit.state==="in_progress"?"In progress":"Pending start"}</dd></div></dl>
    {data.latest_review&&<div className="qms-history-caption"><p>{data.latest_review.reviewer_name_snapshot} · {new Date(data.latest_review.created_at).toLocaleString()} · Assessed plan version {data.latest_review.source_audit_version}</p><p className="ia-scope-summary">{data.latest_review.notes}</p></div>}
 
    {data.review_blockers.length>0&&<details className="ncr-timeline"><summary>Why a new assessment is unavailable</summary><ul>{data.review_blockers.map(reason=><li key={reason}>{reason}</li>)}</ul></details>}
@@ -71,6 +71,6 @@ export function InternalAuditIndependence({audit,capabilities,disabled,onBusyCha
     key={`${audit.id}-${audit.row_version}-${data.review_version}-${refreshKey}`}
     audit={audit} actorId={data.actor_user_id} reviewVersion={data.review_version}
     disabled={disabled||busy||loading||blocked||!!editor} onBusyChange={onBusyChange}
-    onAccessChanged={onAccessChanged}/>}
+    onAccessChanged={onAccessChanged} onStarted={onAuditStarted} onRefreshAudit={()=>void reconcile()}/>}
  </>;
 }

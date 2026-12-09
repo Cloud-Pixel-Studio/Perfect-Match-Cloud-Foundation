@@ -65,4 +65,15 @@ export PMC_LOGIN_TRANSACTION_KEY="$login_transaction_key"
     exit 1
   fi
   echo "Protected audit readiness history blocked destructive downgrade: PASS"
+  uv run --no-sync pytest -m internal_audit_integrity tests/test_internal_audit_start_integrity.py
+  if uv run --no-sync alembic downgrade 0078_audit_readiness >"$downgrade_log" 2>&1; then
+    echo "Audit start history downgrade unexpectedly succeeded" >&2
+    exit 1
+  fi
+  if ! grep -q 'cannot discard internal audit start history' "$downgrade_log"; then
+    echo "Audit start downgrade failed for an unexpected reason" >&2
+    sed -n '1,120p' "$downgrade_log" >&2
+    exit 1
+  fi
+  echo "Protected audit start history blocked destructive downgrade: PASS"
 )

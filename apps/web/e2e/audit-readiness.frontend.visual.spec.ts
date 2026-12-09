@@ -31,15 +31,28 @@ const receipt = {
   reviewer_user_id: reviewer, reviewer_name_snapshot: "Maya Chen", recorded_at: timestamp,
 };
 
-async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict") {
+async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover") {
   const caps = ["audits.read", ...(mode === "read-only" ? [] : ["audits.review", "documents.read"])];
-  const state = { writes: [] as unknown[], confirmed: false, attemptRejected: false };
+  const isLead = mode === "lead" || mode === "lead-recover";
+  const actor = isLead ? lead : reviewer;
+  const state = { writes: [] as unknown[], confirmed: isLead, attemptRejected: false, started: false };
+  const auditRecord = () => state.started ? {
+    ...scheduled, state: "in_progress", row_version: 8,
+    start_readiness_id: receipt.id, actual_start: timestamp.slice(0, 10),
+  } : scheduled;
   await page.route("**/api/identity/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/identity", "");
     const ok = (json: unknown, status = 200) => route.fulfill({
       json, status, headers: { "X-Tenant-ID": tenant },
     });
+    if (path.endsWith("/start") && request.method() === "POST") {
+      state.writes.push(request.postDataJSON());
+      if (!isLead) return ok({}, 403);
+      state.started = true;
+      if (mode === "lead-recover") return route.abort("failed");
+      return ok(auditRecord());
+    }
     if (path.endsWith("/readiness")) {
       if (request.method() === "POST") {
         state.writes.push(request.postDataJSON());
@@ -50,33 +63,34 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict") 
         state.confirmed = true;
         return ok(receipt, 201);
       }
-      const current = mode !== "read-only" && !state.attemptRejected;
+      const current = !isLead && mode !== "read-only" && !state.attemptRejected;
       return ok({
-        audit_id: audit, unit_id: unit, audit_version: 7, actor_user_id: reviewer,
+        audit_id: audit, unit_id: unit, audit_version: auditRecord().row_version, actor_user_id: actor,
         latest_receipt: state.confirmed ? receipt : null,
         current_assessments: current ? versions : null,
         blockers: !current ? [mode === "read-only" ? "review_access" : "competence"] :
           state.confirmed ? ["already_recorded"] : [],
         can_record: current && !state.confirmed,
+        start: isLead && !state.started ? { receipt_id: receipt.id, blockers: [] } : null,
       });
     }
     if (request.method() !== "GET") return ok({}, 405);
     switch (path) {
-      case "/auth/me": return ok({ id: reviewer, display_name: "Maya Chen", current_tenant_id: tenant });
+      case "/auth/me": return ok({ id: actor, display_name: isLead ? "Riley Park" : "Maya Chen", current_tenant_id: tenant });
       case "/auth/tenants": return ok([{ id: tenant, name: "Synthetic Quality Company", slug: "quality-demo", role: "member" }]);
       case "/qms-access/active-capabilities":
       case "/qms-access/effective": return ok({ unit_id: unit, capabilities: caps });
       case "/organization/units": return ok([{ id: unit, code: "QA", name: "Inspection", status: "active" }]);
       case "/organization/members": return ok([{ id: lead, display_name: "Riley Park", status: "active" }]);
       case "/internal-audits/programs": return ok([]);
-      case "/internal-audits/audits": return ok([scheduled]);
-      case `/internal-audits/audits/${audit}`: return ok(scheduled);
+      case "/internal-audits/audits": return ok([auditRecord()]);
+      case `/internal-audits/audits/${audit}`: return ok(auditRecord());
       case `/internal-audits/audits/${audit}/independence/reviews`: return ok([assessment]);
       case `/internal-audits/audits/${audit}/independence`: {
         const access = mode === "read-only" ? "unverified" : "passed";
         return ok({
-          audit_id: audit, unit_id: unit, audit_version: 7, actor_user_id: reviewer,
-          review_version: 2, latest_review: assessment, review_current: true,
+          audit_id: audit, unit_id: unit, audit_version: auditRecord().row_version, actor_user_id: actor,
+          review_version: 2, latest_review: assessment, review_current: !state.started,
           can_review: false, can_withdraw: false, review_blockers: [], ready_for_execution: false,
           execution_authority: {
             status: access, planned_auditors: access === "passed" ? 1 : null,
@@ -91,7 +105,7 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict") 
       }
       case `/internal-audits/audits/${audit}/competence`:
         return ok({
-          audit_id: audit, unit_id: unit, audit_version: 7, actor_user_id: reviewer,
+          audit_id: audit, unit_id: unit, audit_version: auditRecord().row_version, actor_user_id: actor,
           review_version: 0, can_review: false, review_blockers: [],
           planned_auditors: 0, current_assessments: 0, auditors: [],
         });
@@ -162,4 +176,49 @@ test("conflict requires a fresh check before a second submission", async ({ page
   await confirmation.getByText("What needs attention").click();
   await expect(confirmation.getByText("Confirm each auditor’s competence with current, released evidence.")).toBeVisible();
   expect(state.writes).toEqual([versions]);
+});
+
+for (const screen of [
+  { width: 320, height: 850, colorScheme: "dark", name: "mobile-dark" },
+  { width: 1280, height: 900, colorScheme: "light", name: "desktop-light" },
+] as const) {
+  test(`audit lead starts and locks the confirmed plan in ${screen.name}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: screen.width, height: screen.height });
+    await page.emulateMedia({ colorScheme: screen.colorScheme });
+    const { confirmation, workspace, state } = await fixture(page, "lead");
+    const start = confirmation.getByRole("button", { name: "Start audit", exact: true });
+    await expect(start).toBeDisabled();
+    await expect(confirmation.getByRole("button", { name: "Confirm plan readiness" })).toHaveCount(0);
+    await confirmation.getByRole("checkbox").press("Space");
+    await expect(start).toBeEnabled();
+    expect(await confirmation.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const a11y = await new AxeBuilder({ page }).include(".ia-detail-sections")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(a11y.violations).toEqual([]);
+    const before = info.outputPath(`audit-start-before-${screen.name}.png`);
+    await confirmation.screenshot({ path: before, animations: "disabled" });
+    await info.attach("before start", { path: before, contentType: "image/png" });
+    await start.press("Enter");
+    await expect(workspace.getByRole("status").filter({ hasText: "Audit started." })).toBeVisible();
+    await expect(workspace.getByRole("heading", { name: "Receiving process audit" })).toBeFocused();
+    await expect(workspace.getByText("Actual start", { exact: true })).toBeVisible();
+    await expect(confirmation.getByText("Used at start", { exact: true })).toBeVisible();
+    await expect(start).toHaveCount(0);
+    expect(state.writes).toEqual([{ expected_version: 7, readiness_receipt_id: receipt.id }]);
+    const after = info.outputPath(`audit-start-after-${screen.name}.png`);
+    await confirmation.screenshot({ path: after, animations: "disabled" });
+    await info.attach("after start", { path: after, contentType: "image/png" });
+  });
+}
+
+test("a lost start response is reconciled by reading the saved audit", async ({ page }) => {
+  const { confirmation, workspace, state } = await fixture(page, "lead-recover");
+  await confirmation.getByRole("checkbox").check();
+  await confirmation.getByRole("button", { name: "Start audit", exact: true }).click();
+  await expect(confirmation.getByRole("alert")).toContainText("The start could not be verified");
+  await expect(confirmation.getByRole("button", { name: "Start audit", exact: true })).toHaveCount(0);
+  await confirmation.getByRole("button", { name: "Refresh audit", exact: true }).click();
+  await expect(workspace.getByText("Actual start", { exact: true })).toBeVisible();
+  await expect(confirmation.getByText("Used at start", { exact: true })).toBeVisible();
+  expect(state.writes).toHaveLength(1);
 });

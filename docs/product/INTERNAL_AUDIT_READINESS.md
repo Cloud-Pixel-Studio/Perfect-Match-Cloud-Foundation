@@ -7,7 +7,7 @@ lectura de documentos en la unidad. Otro revisor independiente puede registrar
 una nueva evaluación si cambia la persona responsable.
 
 La ficha muestra quién confirmó, la fecha y la versión revisada. La auditoría
-sigue programada hasta que pueda ejecutarse el paso de inicio.
+sigue programada hasta que el líder [registre su inicio](INTERNAL_AUDIT_START.md).
 
 ## Validaciones
 
@@ -38,14 +38,14 @@ La API guarda el recibo y el evento de bitácora en una transacción protegida
 por sesión y CSRF.
 
 Los cambios de acceso o soporte posteriores se reflejan en la verificación
-actual sin reescribir el recibo. El futuro inicio deberá comprobar en su propia
+actual sin reescribir el recibo. El comando de inicio comprueba en su propia
 transacción el plan, las evaluaciones y la autoridad del líder. La migración
 0078 agrega una tabla y dos funciones. Su reversión se bloquea si hay
 confirmaciones. Antes de aplicarla a otro entorno debe comprobarse la
 restauración de su respaldo.
 
-Quedan pendientes el inicio, las evidencias de ejecución, los hallazgos, la
-relación con NCR/CAPA, el informe y el cierre.
+Quedan pendientes las evidencias de ejecución, los hallazgos, la relación con
+NCR/CAPA, el informe y el cierre.
 
 ## Evidencia visual
 
