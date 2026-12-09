@@ -309,11 +309,17 @@ def get_independence(audit_id: UUID, db: DB, authenticated: Authenticated) -> In
         ),
         PreparationCheck(
             code="execution_workflow",
-            label="Execution workflow",
-            status="blocked",
+            label="Audit start",
+            status=(
+                "passed"
+                if parent.state == "in_progress"
+                else "blocked"
+                if parent.state != "planned" or not current or authority.status == "blocked"
+                else "unverified"
+            ),
             detail=(
-                "Readiness confirmation records the prepared plan. Starting the audit and "
-                "recording its execution evidence require a separate workflow."
+                "The lead can verify the current confirmation and start through Readiness. "
+                "Execution evidence and findings are pending."
             ),
         ),
     ]

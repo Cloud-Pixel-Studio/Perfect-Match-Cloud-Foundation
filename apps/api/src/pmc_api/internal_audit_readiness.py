@@ -16,7 +16,7 @@ from pmc_api import audit_service
 from pmc_api.auth import Authenticated, require_csrf
 from pmc_api.database import get_db
 from pmc_api.internal_audit_independence import _no_store
-from pmc_api.internal_audits import _audit, _audit_values, _db_error
+from pmc_api.internal_audits import InternalAuditResponse, _audit, _audit_values, _db_error, _record
 from pmc_api.qms_access import actor_context, require_capability
 
 router = APIRouter(
@@ -44,6 +44,17 @@ class ReadinessInput(BaseModel):
     competence_version: int = Field(ge=1, strict=True)
 
 
+class StartEligibility(BaseModel):
+    receipt_id: UUID | None
+    blockers: list[str]
+
+
+class StartInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=1, strict=True)
+    readiness_receipt_id: UUID
+
+
 class ReadinessSummary(BaseModel):
     audit_id: UUID
     unit_id: UUID
@@ -53,6 +64,7 @@ class ReadinessSummary(BaseModel):
     current_assessments: ReadinessInput | None
     blockers: list[str]
     can_record: bool
+    start: StartEligibility | None
 
 
 _COLUMNS = (
@@ -111,6 +123,29 @@ ORDER BY source_audit_version DESC,independence_version DESC,competence_version 
             blockers.append("already_recorded")
         can_record = assessments is not None and not blockers
 
+    start = None
+    if (
+        parent.state == "planned"
+        and parent.lead_auditor_user_id == actor.user_id
+        and db.scalar(
+            text(
+                "SELECT qms_has_capability('audits.execute',:unit) AND "
+                "qms_has_capability('documents.read',:unit)"
+            ),
+            {"unit": parent.unit_id},
+        )
+    ):
+        receipt_id = receipt.id if receipt else None
+        try:
+            start_blockers = db.scalar(
+                text("SELECT qms_audit_start_blockers(:audit,:receipt)"),
+                {"audit": parent.id, "receipt": receipt_id},
+            )
+        except DBAPIError as error:
+            _db_error(db, error)
+            raise
+        start = StartEligibility(receipt_id=receipt_id, blockers=list(start_blockers))
+
     return ReadinessSummary(
         audit_id=parent.id,
         unit_id=parent.unit_id,
@@ -120,6 +155,7 @@ ORDER BY source_audit_version DESC,independence_version DESC,competence_version 
         current_assessments=assessments,
         blockers=blockers,
         can_record=can_record,
+        start=start,
     )
 
 
@@ -187,3 +223,58 @@ RETURNING {_COLUMNS}
         db.rollback()
         raise
     return receipt
+
+
+@router.post(
+    "/{audit_id}/start", response_model=InternalAuditResponse, dependencies=[Depends(require_csrf)]
+)
+def start_audit(
+    audit_id: UUID, body: StartInput, request: Request, db: DB, authenticated: Authenticated
+) -> InternalAuditResponse:
+    actor = actor_context(db, authenticated)
+    parent = _audit(db, actor, audit_id)
+    require_capability(db, "audits.execute", parent.unit_id)
+    require_capability(db, "documents.read", parent.unit_id)
+    if parent.lead_auditor_user_id != actor.user_id:
+        raise HTTPException(403, "only the audit lead can start this audit")
+    if parent.state != "planned" or parent.row_version != body.expected_version:
+        raise HTTPException(409, "audit plan changed; refresh before starting")
+    before = _audit_values(parent)
+    try:
+        updated_id = db.scalar(
+            text("""
+UPDATE qms_internal_audits SET state='in_progress', start_readiness_id=:receipt,
+ row_version=row_version+1
+WHERE id=:audit AND tenant_id=:tenant AND unit_id=:unit AND lead_auditor_user_id=:lead
+ AND state='planned' AND row_version=:version RETURNING id
+"""),
+            {
+                "receipt": body.readiness_receipt_id,
+                "audit": parent.id,
+                "tenant": parent.tenant_id,
+                "unit": parent.unit_id,
+                "lead": actor.user_id,
+                "version": body.expected_version,
+            },
+        )
+        if updated_id is None:
+            raise HTTPException(409, "audit plan or authority changed; refresh before starting")
+        db.refresh(parent)
+        _record(
+            db,
+            actor,
+            request.state.request_id,
+            parent,
+            "internal_audit.transitioned",
+            before,
+            "start_confirmed_audit",
+        )
+        result = InternalAuditResponse.model_validate(parent)
+        db.commit()
+    except DBAPIError as error:
+        _db_error(db, error)
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    return result

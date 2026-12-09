@@ -319,9 +319,25 @@ def test_backfill_roundtrip_preserves_review_history_and_restores_force_rls(plan
                 [sys.executable, "-m", "alembic", command, target], capture_output=True, check=False
             )
             assert result.returncode == 0, result.stderr.decode()
-        after = summary(x)
-        assert after.execution_authority.status == "passed" and after.review_current
-        assert after.latest_review and after.latest_review.id == decision
+        # Inspect the historical schema with its original SQL contract.
+        # The current ORM model also includes fields introduced after 0047.
+        set_request_context(x.records.r.db, user_id=REVIEWER, tenant_id=TENANT_A)
+        authority = x.records.r.db.execute(
+            text("SELECT * FROM qms_audit_execution_authority(:audit)"), {"audit": x.parent}
+        ).one()
+        assert authority.planned_auditors == authority.authorized_auditors == 1
+        review = x.records.r.db.execute(
+            text(
+                "SELECT id,source_audit_version,decision FROM qms_audit_independence_reviews "
+                "WHERE audit_id=:audit ORDER BY review_version DESC LIMIT 1"
+            ),
+            {"audit": x.parent},
+        ).one()
+        assert (review.id, review.source_audit_version, review.decision) == (
+            decision,
+            x.version,
+            "confirmed",
+        )
         assert (
             x.records.r.db.scalar(
                 text(

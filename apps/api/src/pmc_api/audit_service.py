@@ -256,6 +256,7 @@ INTERNAL_AUDIT_FIELDS = frozenset(
         "readiness_independence_version",
         "readiness_competence_version",
         "readiness_recorded_at",
+        "start_readiness_id",
         "independence_reviewed_by_user_id",
         "independence_reviewed_at",
         "state",

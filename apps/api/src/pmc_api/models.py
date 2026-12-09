@@ -353,6 +353,7 @@ class QMSInternalAudit(Base):
     planned_end: Mapped[date] = mapped_column(Date, nullable=False)
     actual_start: Mapped[date | None] = mapped_column(Date)
     actual_end: Mapped[date | None] = mapped_column(Date)
+    start_readiness_id: Mapped[UUID | None] = mapped_column()
     objective: Mapped[str] = mapped_column(Text, nullable=False)
     scope_summary: Mapped[str] = mapped_column(Text, nullable=False)
     conclusion: Mapped[str] = mapped_column(Text, nullable=False)
