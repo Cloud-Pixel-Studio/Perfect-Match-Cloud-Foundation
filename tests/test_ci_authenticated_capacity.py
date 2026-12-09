@@ -78,6 +78,9 @@ class AuthenticatedCapacityTest(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertEqual(report["operations"]["register"]["p95_ms"], 34)
         self.assertEqual(report["requests_per_second"], 4)
+        self.assertTrue(
+            capacity.summarize(baseline, expected, 61, 2, duration_budget_seconds=75)["passed"]
+        )
         for samples, duration in (
             (baseline[:-1], 5),
             (baseline + [sample("unplanned", 3, "ok")], 5),

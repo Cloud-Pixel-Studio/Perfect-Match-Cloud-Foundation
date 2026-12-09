@@ -98,7 +98,14 @@ def measure(client: httpx.Client, request: Request) -> Sample:
     return Sample(request.name, (perf_counter() - start) * 1000, outcome)
 
 
-def summarize(samples: list[Sample], expected: Counter[str], seconds: float, sessions: int) -> dict:
+def summarize(
+    samples: list[Sample],
+    expected: Counter[str],
+    seconds: float,
+    sessions: int,
+    *,
+    duration_budget_seconds: float = TIER_BUDGET_SECONDS,
+) -> dict:
     operations = {}
     for name, count in sorted(expected.items()):
         received = [sample for sample in samples if sample.operation == name]
@@ -124,7 +131,7 @@ def summarize(samples: list[Sample], expected: Counter[str], seconds: float, ses
         "passed": (
             Counter(sample.operation for sample in samples) == expected
             and all(operation["passed"] for operation in operations.values())
-            and seconds <= TIER_BUDGET_SECONDS
+            and seconds <= duration_budget_seconds
         ),
         "operations": operations,
     }

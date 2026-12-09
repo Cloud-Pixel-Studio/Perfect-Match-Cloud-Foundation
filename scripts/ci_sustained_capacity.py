@@ -32,9 +32,12 @@ from ci_recovery_probe import ProbeError, exact, read, require
 from release_image_evidence import write_atomic
 
 RATES = (25, 50, 75)
-STAGE_SECONDS = 15
+STAGE_SECONDS = 60
+STAGE_DRAIN_BUDGET_SECONDS = 15
+MIN_RESOURCE_SAMPLES = 10
 SESSIONS_PER_COMPANY = 12
 MAX_SCHEDULE_DELAY_SECONDS = 0.5
+RECONCILIATION_PAGE_SIZE = 100
 
 
 @dataclass(frozen=True)
@@ -176,6 +179,7 @@ def exercise(
         Counter(arrival.request.name for arrival in arrivals),
         elapsed,
         len(authors) + len(outsiders),
+        duration_budget_seconds=STAGE_SECONDS + STAGE_DRAIN_BUDGET_SECONDS,
     )
     scheduled_misses = len(arrivals) - len(submitted)
     return {
@@ -185,8 +189,62 @@ def exercise(
         "scheduled_misses": scheduled_misses,
         "requests_dispatched": len(submitted),
         "resources": observations,
-        "passed": stage["passed"] and scheduled_misses == 0 and observations["samples"] >= 2,
+        "passed": stage["passed"]
+        and scheduled_misses == 0
+        and observations["samples"] >= MIN_RESOURCE_SAMPLES,
     }
+
+
+def read_draft_pages(author: Session, unit_id: str, prefix: str, page_budget: int) -> list[dict]:
+    drafts = []
+    for page in range(page_budget):
+        batch = read(
+            author.client.get(
+                f"{API}/documents",
+                params={
+                    "unit_id": unit_id,
+                    "search": prefix,
+                    "limit": RECONCILIATION_PAGE_SIZE,
+                    "offset": page * RECONCILIATION_PAGE_SIZE,
+                },
+            ),
+            "persisted drafts lookup",
+        )
+        require(
+            isinstance(batch, list) and len(batch) <= RECONCILIATION_PAGE_SIZE + 1,
+            "invalid document page",
+        )
+        # The register returns one lookahead row to signal another page.
+        drafts.extend(batch[:RECONCILIATION_PAGE_SIZE])
+        if len(batch) <= RECONCILIATION_PAGE_SIZE:
+            return drafts
+    raise ProbeError("document reconciliation exceeded its page budget")
+
+
+def read_audit_pages(owner: Session, page_budget: int) -> list[dict]:
+    rows = []
+    seen_cursors: set[str] = set()
+    params: dict[str, str | int] = {"action": "document.created", "limit": RECONCILIATION_PAGE_SIZE}
+    for _ in range(page_budget):
+        page = read(
+            owner.client.get(f"{API}/audit/events", params=params), "independent audit lookup"
+        )
+        batch = page["items"]
+        require(
+            isinstance(batch, list) and len(batch) <= RECONCILIATION_PAGE_SIZE,
+            "invalid audit page",
+        )
+        rows.extend(batch)
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return rows
+        require(
+            isinstance(cursor, str) and bool(cursor) and cursor not in seen_cursors and bool(batch),
+            "invalid or repeated audit cursor",
+        )
+        seen_cursors.add(cursor)
+        params["cursor"] = cursor
+    raise ProbeError("audit reconciliation exceeded its page budget")
 
 
 def reconcile(
@@ -197,26 +255,19 @@ def reconcile(
     planned_codes: set[str],
     acknowledged: dict[str, str],
 ) -> dict:
-    rows = read(
-        author.client.get(
-            f"{API}/documents", params={"unit_id": scope.unit_id, "search": prefix, "limit": "100"}
-        ),
-        "persisted drafts lookup",
-    )
+    # One additional page allows us to detect unexpected drafts or audit rows.
+    page_budget = len(planned_codes) // RECONCILIATION_PAGE_SIZE + 2
+    rows = read_draft_pages(author, scope.unit_id, prefix, page_budget)
     by_code = {row["code"]: row for row in rows}
     matched = {code: row["id"] for code, row in by_code.items() if scope.expected_draft(row, code)}
-    audit = read(
-        owner.client.get(
-            f"{API}/audit/events", params={"action": "document.created", "limit": 100}
-        ),
-        "independent audit lookup",
-    )
     matched_ids = set(matched.values())
-    events = [
-        (row["resource_id"], row["actor_user_id"], row["new_values"]["code"])
-        for row in audit["items"]
-        if row["resource_id"] in matched_ids
-    ]
+    events = []
+    for row in read_audit_pages(owner, page_budget):
+        code = (row["new_values"] or {}).get("code")
+        if row["resource_id"] in matched_ids or (
+            isinstance(code, str) and code.startswith(f"{prefix}-")
+        ):
+            events.append((row["resource_id"], row["actor_user_id"], code))
     expected_events = [(doc_id, author.user_id, code) for code, doc_id in matched.items()]
     return {
         "expected": len(planned_codes),
@@ -296,6 +347,11 @@ def probe(env_file: Path) -> tuple[list[dict], dict, bool]:
 def main() -> int:
     require(len(sys.argv) == 1, "the synthetic workload accepts no target or profile arguments")
     sha, run_id, env_file = validate_runner(dict(os.environ))
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    require(
+        attempt.isascii() and attempt.isdecimal() and not attempt.startswith("0"),
+        "hosted workflow attempt required",
+    )
     require(
         not os.environ.get("DOCKER_HOST")
         and not os.environ.get("DOCKER_CONTEXT")
@@ -315,6 +371,7 @@ def main() -> int:
             "schema_version": 1,
             "source_sha": sha,
             "workflow_run_id": run_id,
+            "workflow_run_attempt": attempt,
             "synthetic": True,
             "production_authorized": False,
             "profile": "scheduled_authenticated_reads_and_draft_creation",

@@ -13,11 +13,12 @@ El primer perfil es cerrado. Cada sesión espera su respuesta antes de enviar la
 
 ## Carga a tasa fija con escrituras
 
-Un segundo perfil programa 2.250 llegadas en tres etapas de 15 segundos a 25, 50 y 75 solicitudes por segundo. Usa 24 sesiones de dos empresas sin acumulación de peticiones en espera. Si una llegada se retrasa más de 500 ms o se queda sin sesión, el resultado registra la pérdida y falla el control. Los tiempos incluyen el intervalo desde la llegada programada hasta la respuesta.
+Un segundo perfil programa 9.000 llegadas en tres etapas de 60 segundos a 25, 50 y 75 solicitudes por segundo. Usa 24 sesiones de dos empresas sin acumulación de peticiones en espera. Si una llegada se retrasa más de 500 ms o se queda sin sesión, el resultado registra la pérdida y falla el control. Los tiempos incluyen el intervalo desde la llegada programada hasta la respuesta. Cada etapa dispone de 15 segundos adicionales para completar solicitudes en curso, con el mismo umbral de p95 por operación.
 
-- La empresa autorizada crea 90 borradores únicos. El ensayo coteja los recibos, la lectura posterior y los 90 eventos de auditoría del autor. Cada registro debe existir una sola vez y conservar empresa, unidad, proceso y estado.
-- La otra empresa recibe las 45 denegaciones de creación esperadas y sigue sin acceder al PDF privado.
-- El recibo agrega picos de CPU y memoria de los contenedores y conexiones, actividad y esperas por bloqueo de PostgreSQL. Exige al menos dos muestras por etapa. Estas observaciones sirven para elegir qué investigar y pueden omitir picos breves entre muestras.
+- La empresa autorizada crea 360 borradores únicos. El ensayo lee todas las páginas del registro y de la bitácora y coteja los recibos con los 360 eventos del autor. Cada registro debe existir una sola vez y conservar empresa, unidad, proceso y estado.
+- La otra empresa recibe las 180 denegaciones de creación esperadas y sigue sin acceder al PDF privado.
+- El recibo agrega picos de CPU y memoria de los contenedores y conexiones, actividad y esperas por bloqueo de PostgreSQL. Exige al menos diez muestras por etapa. Las mediciones por muestreo pueden omitir picos breves.
+- GitHub nombra los artefactos por intento. El control coteja commit, corrida e intento con el recibo para conservar la trazabilidad de las repeticiones.
 
 Ambos perfiles excluyen el tiempo de inicio de sesión. Los umbrales son de regresión para CI. La capacidad comercial requiere un ensayo más largo, archivos de tamaños representativos y recursos acordes con la infraestructura contratada.
 
