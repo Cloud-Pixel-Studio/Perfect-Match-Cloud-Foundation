@@ -250,9 +250,10 @@ def _row(
     return row
 
 
-def create_ncr(
+def insert_ncr_draft(
     db: Session, actor: OrganizationActor, request_id: UUID, body: NCRInput
 ) -> QMSNonconformity:
+    """Stage a draft and its audit event in the caller’s transaction."""
     require_capability(db, "ncr.manage", body.unit_id)
     require_capability(db, "processes.read", body.unit_id)
     now = datetime.now(UTC)
@@ -276,10 +277,17 @@ def create_ncr(
         created_at=now,
         updated_at=now,
     )
+    db.add(row)
+    db.flush()
+    _record(db, actor, request_id, row, "ncr.created", None)
+    return row
+
+
+def create_ncr(
+    db: Session, actor: OrganizationActor, request_id: UUID, body: NCRInput
+) -> QMSNonconformity:
     try:
-        db.add(row)
-        db.flush()
-        _record(db, actor, request_id, row, "ncr.created", None)
+        row = insert_ncr_draft(db, actor, request_id, body)
         db.commit()
     except DBAPIError as error:
         _db_error(db, error)

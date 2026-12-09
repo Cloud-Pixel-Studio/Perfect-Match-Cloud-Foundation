@@ -32,6 +32,7 @@ from pmc_api.internal_audit_agenda import router as internal_audit_agenda_router
 from pmc_api.internal_audit_competence import router as internal_audit_competence_router
 from pmc_api.internal_audit_criteria import router as internal_audit_criteria_router
 from pmc_api.internal_audit_execution import router as internal_audit_execution_router
+from pmc_api.internal_audit_findings import ncr_origin_router
 from pmc_api.internal_audit_findings import router as internal_audit_findings_router
 from pmc_api.internal_audit_independence import router as internal_audit_independence_router
 from pmc_api.internal_audit_readiness import router as internal_audit_readiness_router
@@ -140,6 +141,7 @@ app.include_router(internal_audit_team_router)
 app.include_router(internal_audit_agenda_router)
 app.include_router(internal_audit_execution_router)
 app.include_router(internal_audit_findings_router)
+app.include_router(ncr_origin_router)
 app.include_router(internal_audit_independence_router)
 app.include_router(internal_audit_readiness_router)
 app.include_router(internal_audit_competence_router)

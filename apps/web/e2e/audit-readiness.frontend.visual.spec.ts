@@ -35,22 +35,36 @@ const activity = "88888888-8888-4888-8888-888888888888";
 const evidence = "99999999-9999-4999-8999-999999999999";
 const findingResult = "99999999-9999-4999-8999-999999999998";
 const findingCriterion = "99999999-9999-4999-8999-999999999997";
+const findingId = "99999999-9999-4999-8999-999999999996";
+const processId = "99999999-9999-4999-8999-999999999995";
+const ncrId = "99999999-9999-4999-8999-999999999994";
+const process = { id: processId, code: "REC", name: "Receiving inspection" };
 type MockResult = Record<string, unknown> & { id: string };
-async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader" | "findings" | "findings-reader") {
+async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader" | "findings" | "findings-reader" | "findings-ncr") {
   const caps = ["audits.read", ...(mode === "read-only" ? [] : ["audits.review", "documents.read"])];
   const showingFindings = mode.startsWith("findings");
+  const ncrIntake = mode === "findings-ncr";
+  if (ncrIntake) caps.push("ncr.read", "ncr.manage", "processes.read");
   const executing = mode.startsWith("execution") || showingFindings;
   const isLead = mode === "lead" || mode === "lead-recover" || mode === "execution" || mode === "execution-retry" || mode === "findings";
   const actor = isLead ? lead : reviewer;
   const state = {
     writes: [] as unknown[], results: [] as MockResult[], findings: [] as MockResult[], confirmed: isLead || executing,
-    attemptRejected: false, started: executing,
+    attemptRejected: false, started: executing, ncr: null as MockResult | null,
   };
   if (showingFindings) state.results.push({
     id: findingResult, agenda_item_id: activity, audit_id: audit, unit_id: unit, source_audit_version: 8,
     result_version: 1, outcome: "completed", notes: "Sample inspected.", actor_user_id: lead,
     actor_name_snapshot: "Riley Park", recorded_at: timestamp, document_revision_id: evidence,
     document_code_snapshot: "RCV-22", document_revision_snapshot: "3",
+  });
+  if (ncrIntake) state.findings.push({
+    id: findingId, audit_id: audit, unit_id: unit, agenda_item_id: activity,
+    title: "Incomplete receiving records", classification: "nonconformity",
+    source_result_id: findingResult, source_result_version: 1,
+    criterion_id: findingCriterion, criterion_title: "Record receiving decisions", criterion_reference: "RCV-01",
+    observations: "Audit-only sampling observations.", author_id: lead, author_name: "Riley Park",
+    recorded_at: timestamp, withdrawn_at: null, withdrawal_reason: null, linked_ncr: null,
   });
   const auditRecord = () => state.started ? {
     ...scheduled, state: "in_progress", row_version: 8,
@@ -62,13 +76,27 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
     const ok = (json: unknown, status = 200) => route.fulfill({
       json, status, headers: { "X-Tenant-ID": tenant },
     });
+    if (ncrIntake && path.endsWith(`/findings/${findingId}/ncr-processes`)) return ok({ fixed: true, items: [process] });
+    if (ncrIntake && path.endsWith(`/findings/${findingId}/ncr`)) {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      state.writes.push(body);
+      const receipt = { id: ncrId, code: body.code, state: "draft" };
+      if (state.ncr) return ok(receipt, 201);
+      state.ncr = {
+        ...receipt, unit_id: unit, process_id: processId, name: body.title, source_type: "audit",
+        severity: body.severity, description: body.description, detected_date: "2026-12-08",
+        row_version: 1, is_overdue: false, target_date: null,
+      };
+      state.findings[0].linked_ncr = receipt;
+      return route.abort("failed");
+    }
     if (path.endsWith("/findings/criteria")) return ok([
       { id: findingCriterion, title: "Record receiving decisions", reference: "RCV-01" },
     ]);
     if (path.endsWith("/findings")) {
       if (request.method() === "GET") return ok({
         audit_id: audit, unit_id: unit, agenda_item_id: activity, actor_id: actor,
-        latest_result_id: findingResult, can_record: isLead, can_withdraw: isLead,
+        latest_result_id: findingResult, can_record: isLead, can_withdraw: isLead, can_create_ncr: ncrIntake,
         items: state.findings, has_more: false,
       });
       const body = request.postDataJSON() as MockResult;
@@ -77,7 +105,7 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
       if (previous) return ok(previous, 201);
       const row = { ...body, audit_id: audit, unit_id: unit, agenda_item_id: activity,
         source_result_version: 1, criterion_title: "Record receiving decisions", criterion_reference: "RCV-01",
-        author_id: lead, author_name: "Riley Park", recorded_at: timestamp, withdrawn_at: null, withdrawal_reason: null };
+        author_id: lead, author_name: "Riley Park", recorded_at: timestamp, withdrawn_at: null, withdrawal_reason: null, linked_ncr: null };
       state.findings.unshift(row);
       return ok(row, 201);
     }
@@ -150,6 +178,13 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
       case "/auth/tenants": return ok([{ id: tenant, name: "Synthetic Quality Company", slug: "quality-demo", role: "member" }]);
       case "/qms-access/active-capabilities":
       case "/qms-access/effective": return ok({ unit_id: unit, capabilities: caps });
+      case "/nonconformities": return ok([]);
+      case `/nonconformities/${ncrId}`: return ok(state.ncr);
+      case `/nonconformities/${ncrId}/audit-origin`: return ok({
+        audit_id: audit, agenda_item_id: activity, finding_id: findingId, title: "Incomplete receiving records",
+        criterion_reference: "RCV-01", source_result_version: 1, withdrawn_at: null,
+      });
+      case `/processes/${processId}`: return ok(process);
       case "/organization/units": return ok([{ id: unit, code: "QA", name: "Inspection", status: "active" }]);
       case "/organization/members": return ok([{ id: lead, display_name: "Riley Park", status: "active" }]);
       case "/internal-audits/programs": return ok([]);
@@ -399,3 +434,56 @@ test("an audit reader can open findings and has no recording command", async ({ 
   await expect(results.getByRole("button", { name: "Record finding", exact: true })).toHaveCount(0);
   expect(state.writes).toEqual([]);
 });
+
+
+for (const screen of [
+  { width: 320, height: 850, scheme: "dark", label: "mobile-dark" },
+  { width: 1280, height: 900, scheme: "light", label: "desktop-light" },
+] as const) {
+  test(`audit finding creates one scoped NCR and opens the exact case on ${screen.label}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: screen.width, height: screen.height });
+    await page.emulateMedia({ colorScheme: screen.scheme });
+    const { workspace, state } = await fixture(page, "findings-ncr");
+    await workspace.getByRole("tab", { name: "Execution", exact: true }).press("Enter");
+    const results = workspace.getByRole("region", { name: "Activity results" });
+    await results.getByText("Findings", { exact: true }).click();
+    await expect(results.getByRole("button", { name: "Withdraw finding" })).toHaveCount(0);
+    await results.getByRole("button", { name: "Create NCR draft", exact: true }).press("Enter");
+    const form = results.getByRole("form", { name: "Nonconformity draft" });
+    await expect(form.getByText("Process · REC · Receiving inspection")).toBeVisible();
+    await form.getByLabel("NCR code").fill("NCR-RCV-01");
+    await form.getByRole("combobox", { name: "Severity" }).selectOption("major");
+    await form.getByLabel("Case title").fill("Missing receiving disposition");
+    await expect(form.getByLabel("Case summary")).toHaveValue("");
+    await form.getByLabel("Case summary").fill("Review the receiving records and document disposition.");
+    expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const screenshot = info.outputPath(`finding-ncr-draft-${screen.label}.png`);
+    await form.evaluate(element => element.scrollIntoView({ block: "center" }));
+    await form.screenshot({ path: screenshot, animations: "disabled" });
+    await info.attach("NCR draft from an audit finding", { path: screenshot, contentType: "image/png" });
+    const axeFindings = await new AxeBuilder({ page }).include(".ia-detail-sections")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(axeFindings.violations).toEqual([]);
+    await form.getByRole("button", { name: "Save NCR draft" }).press("Enter");
+    await form.getByRole("button", { name: "Retry same decision" }).press("Enter");
+    await expect(results.getByText("Nonconformity draft created.", { exact: false })).toBeVisible();
+    expect(state.writes[0]).toEqual(state.writes[1]);
+    expect(state.writes[0]).toMatchObject({ code: "NCR-RCV-01", process_id: processId });
+    await results.getByRole("link", { name: "Open NCR NCR-RCV-01" }).click();
+    await expect(page).toHaveURL(/#ncr-heading$/);
+    const detail = page.getByRole("article", { name: "Missing receiving disposition" });
+    await expect(detail.getByRole("heading", { name: "Audit origin", exact: true })).toBeVisible();
+    await expect(detail.getByText("Incomplete receiving records", { exact: true })).toBeVisible();
+    await expect(detail.getByText("RCV-01", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Version 1", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Audit-only sampling observations.", { exact: true })).toHaveCount(0);
+    expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const axeNCR = await new AxeBuilder({ page }).include(".ncr-case-detail")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(axeNCR.violations).toEqual([]);
+    const origin = info.outputPath(`finding-ncr-origin-${screen.label}.png`);
+    const originSection = detail.getByRole("heading", { name: "Audit origin", exact: true }).locator("..");
+    await originSection.screenshot({ path: origin, animations: "disabled" });
+    await info.attach("NCR audit origin", { path: origin, contentType: "image/png" });
+  });
+}
