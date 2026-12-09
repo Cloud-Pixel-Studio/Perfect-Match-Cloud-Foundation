@@ -17,6 +17,8 @@ puede tener varios hallazgos. Un hallazgo vigente clasificado como
 5. **Audit origin** muestra el título del hallazgo, el criterio y la versión del
    resultado con permisos de lectura en ambos módulos. Una retirada posterior
    queda visible en el origen. La NCR y sus decisiones conservan su historial.
+   Puede abrirse una NCR al revisar el informe o tras cerrar la auditoría.
+   [Informe y cierre](INTERNAL_AUDIT_REPORT.md)
 
 La creación requiere lectura de auditorías, documentos y NCR, gestión de NCR y
 lectura del proceso en la unidad. El rol de auditor conserva sus atribuciones de

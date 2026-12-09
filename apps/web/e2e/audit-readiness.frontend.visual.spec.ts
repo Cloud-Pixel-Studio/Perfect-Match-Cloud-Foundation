@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -37,16 +38,18 @@ const findingResult = "99999999-9999-4999-8999-999999999998";
 const findingCriterion = "99999999-9999-4999-8999-999999999997";
 const findingId = "99999999-9999-4999-8999-999999999996";
 const processId = "99999999-9999-4999-8999-999999999995";
+const reportId = "99999999-9999-4999-8999-999999999993";
 const ncrId = "99999999-9999-4999-8999-999999999994";
 const process = { id: processId, code: "REC", name: "Receiving inspection" };
 type MockResult = Record<string, unknown> & { id: string };
-async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader" | "findings" | "findings-reader" | "findings-ncr") {
+async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" | "lead" | "lead-recover" | "execution" | "execution-retry" | "execution-reader" | "findings" | "findings-reader" | "findings-ncr" | "report-lead" | "report-reviewer") {
   const caps = ["audits.read", ...(mode === "read-only" ? [] : ["audits.review", "documents.read"])];
   const showingFindings = mode.startsWith("findings");
   const ncrIntake = mode === "findings-ncr";
   if (ncrIntake) caps.push("ncr.read", "ncr.manage", "processes.read");
-  const executing = mode.startsWith("execution") || showingFindings;
-  const isLead = mode === "lead" || mode === "lead-recover" || mode === "execution" || mode === "execution-retry" || mode === "findings";
+  const reporting = mode.startsWith("report-");
+  const executing = mode.startsWith("execution") || showingFindings || reporting;
+  const isLead = mode === "lead" || mode === "lead-recover" || mode === "execution" || mode === "execution-retry" || mode === "findings" || mode === "report-lead";
   const actor = isLead ? lead : reviewer;
   const state = {
     writes: [] as unknown[], results: [] as MockResult[], findings: [] as MockResult[], confirmed: isLead || executing,
@@ -66,9 +69,27 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
     observations: "Audit-only sampling observations.", author_id: lead, author_name: "Riley Park",
     recorded_at: timestamp, withdrawn_at: null, withdrawal_reason: null, linked_ncr: null,
   });
+  const snapshot = {
+    activities: [{ id: activity, sequence: 10, title: "Sample receiving reports", result_id: findingResult,
+      outcome: "completed", result_version: 1, document_code_snapshot: "RCV-22", document_revision_snapshot: "3",
+      file_sha256: "a".repeat(64) }],
+    findings: [{ id: findingId, title: "Incomplete receiving records", classification: "nonconformity",
+      criterion_reference: "RCV-01", source_result_version: 1, withdrawn: false }],
+  };
+  const receiptFields = {
+    id: reportId, report_version: 1, source_audit_version: 8, author_name: "Riley Park", recorded_at: timestamp,
+    snapshot_digest: "b".repeat(64), snapshot,
+    conclusion: "Receiving control was sampled. Two records lacked the disposition marker <Pending>.",
+    follow_up: "Quality will track the issue in NCR-RCV-01.",
+    review: null as null | { decision: string; reason: string; reviewer_name: string; recorded_at: string },
+  };
+  let savedReport: typeof receiptFields | null = mode === "report-reviewer" ? receiptFields : null;
+  let reportingState = mode === "report-reviewer" ? "reporting" : "in_progress";
+  let reportingVersion = mode === "report-reviewer" ? 9 : 8;
   const auditRecord = () => state.started ? {
-    ...scheduled, state: "in_progress", row_version: 8,
+    ...scheduled, state: reportingState, row_version: reportingVersion,
     start_readiness_id: receipt.id, actual_start: timestamp.slice(0, 10),
+    actual_end: reportingState === "in_progress" ? null : timestamp.slice(0, 10),
   } : scheduled;
   await page.route("**/api/identity/**", async route => {
     const request = route.request();
@@ -90,6 +111,32 @@ async function fixture(page: Page, mode: "reviewer" | "read-only" | "conflict" |
       state.findings[0].linked_ncr = receipt;
       return route.abort("failed");
     }
+    if (reporting && path.endsWith("/report")) {
+      if (request.method() === "GET") return ok({
+        audit_id: audit, unit_id: unit, audit_version: reportingVersion,
+        preview_digest: reportingState === "in_progress" ? "b".repeat(64) : null,
+        preview: reportingState === "in_progress" ? snapshot : null,
+        report: savedReport, history: savedReport ? [{...savedReport, decision: savedReport.review?.decision ?? null}] : [],
+        more_history: false, can_submit: isLead && reportingState === "in_progress",
+        can_review: !isLead && reportingState === "reporting",
+      });
+      const body = request.postDataJSON() as { id: string; conclusion: string; follow_up: string };
+      state.writes.push(body);
+      if (savedReport) return ok({ audit: auditRecord(), report: savedReport }, 201);
+      savedReport = { ...receiptFields, id: body.id, conclusion: body.conclusion, follow_up: body.follow_up };
+      reportingState = "reporting";
+      reportingVersion++;
+      return route.abort("failed");
+    }
+    if (reporting && path.endsWith(`/report/versions/${reportId}/review`) && savedReport) {
+      const body = request.postDataJSON() as { decision: string; reason: string };
+      state.writes.push(body);
+      savedReport = { ...savedReport, review: { ...body, reviewer_name: "Maya Chen", recorded_at: timestamp } };
+      reportingState = body.decision === "approve" ? "completed" : "in_progress";
+      reportingVersion++;
+      return ok({ audit: auditRecord(), report: savedReport });
+    }
+    if (reporting && path.endsWith(`/report/versions/${reportId}`)) return ok(savedReport);
     if (path.endsWith("/findings/criteria")) return ok([
       { id: findingCriterion, title: "Record receiving decisions", reference: "RCV-01" },
     ]);
@@ -487,3 +534,76 @@ for (const screen of [
     await info.attach("NCR audit origin", { path: origin, contentType: "image/png" });
   });
 }
+
+
+test("the audit lead submits the evidence reviewed on mobile and recovers a lost response", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { workspace, state } = await fixture(page, "report-lead");
+  await workspace.getByRole("tab", { name: "Report", exact: true }).press("Enter");
+  const report = workspace.getByRole("region", { name: "Audit report", exact: true });
+  const form = report.getByRole("form", { name: "Submit audit report" });
+  await form.getByLabel("Conclusion").fill("Receiving controls were sampled.");
+  await form.getByLabel("Follow-up required").fill("Quality will track NCR-RCV-01.");
+  expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const shot = info.outputPath("report-submission-mobile-dark.png");
+  await form.evaluate(el => el.scrollIntoView({ block: "center" }));
+  await form.screenshot({ path: shot, animations: "disabled" });
+  await form.getByRole("button", { name: "Submit for review" }).press("Enter");
+  await report.getByRole("button", { name: "Retry same command" }).press("Enter");
+  await expect(report.getByText("Report v1 · Under review")).toBeVisible();
+  expect(state.writes[0]).toEqual(state.writes[1]);
+  await expect(report.getByRole("form", { name: "Review audit report" })).toHaveCount(0);
+  const results = await new AxeBuilder({ page }).include(".ia-detail-sections")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("independent approval closes the audit and downloads escaped print HTML", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const { workspace, state } = await fixture(page, "report-reviewer");
+  await workspace.getByRole("tab", { name: "Report", exact: true }).press("Enter");
+  const report = workspace.getByRole("region", { name: "Audit report", exact: true });
+  await expect(report.getByRole("button", { name: "Download printable report" })).toHaveCount(0);
+  await report.getByText("Activities and evidence", { exact: true }).click();
+  await expect(report.getByText("RCV-22 · Revision 3")).toBeVisible();
+  const form = report.getByRole("form", { name: "Review audit report" });
+  await form.getByLabel("Review reason").fill("Reviewed the evidence and verified the follow-up assignment.");
+  await form.getByRole("button", { name: "Record review decision" }).press("Enter");
+  await expect(report.getByText("Report v1 · Approved")).toBeVisible();
+  expect(state.writes[0]).toMatchObject({ decision: "approve", expected_audit_version: 9 });
+  const results = await new AxeBuilder({ page }).include(".ia-detail-sections")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(results.violations).toEqual([]);
+  const exportButton = report.getByRole("button", { name: "Download printable report" });
+  const download = page.waitForEvent("download");
+  await exportButton.click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("IA-007-audit-report-v1.html");
+  const downloadedPath = await file.path();
+  const html = await readFile(downloadedPath, "utf-8");
+  expect(html).toContain("Approved internal audit report");
+  expect(html).toContain("&lt;Pending&gt;");
+  expect(html).not.toContain("<Pending>");
+  expect(html).toContain("Maya Chen");
+  const shot = info.outputPath("report-approved-desktop-light.png");
+  await report.evaluate(el => el.scrollIntoView({ block: "center" }));
+  await report.screenshot({ path: shot, animations: "disabled" });
+});
+
+test("a reviewer can return the report and read the preserved decision", async ({ page }) => {
+  const { workspace } = await fixture(page, "report-reviewer");
+  await workspace.getByRole("tab", { name: "Report", exact: true }).click();
+  const report = workspace.getByRole("region", { name: "Audit report", exact: true });
+  const form = report.getByRole("form", { name: "Review audit report" });
+  await form.getByLabel("Decision").selectOption("return");
+  await form.getByLabel("Review reason").fill("Resolve the unmatched receiving record.");
+  await form.getByRole("button", { name: "Record review decision" }).click();
+  await expect(report.getByText("Report v1 · Returned")).toBeVisible();
+  await report.getByText("Report history", { exact: true }).click();
+  await report.getByRole("button", { name: "v1 · Returned" }).click();
+  await expect(report.getByText("Maya Chen", { exact: false })).toBeVisible();
+  await expect(report.getByText("Resolve the unmatched receiving record.", { exact: false })).toBeVisible();
+  await expect(report.getByRole("button", { name: "Download printable report" })).toHaveCount(0);
+});
