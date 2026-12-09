@@ -260,6 +260,12 @@ async function fixture(page: Page, assigned = capabilities) {
     } else if (competenceEndpoint) {
       const parent=state.audits.find(row=>row.id===competenceEndpoint[1]);if(!parent)return route.fulfill({status:404,json:{detail:"Missing parent"}});
       body=competenceEndpoint[2]==="reviews"?state.competenceReviews.filter(row=>row.audit_id===parent.id).sort((a,b)=>b.review_version-a.review_version).slice(offset,offset+limit):competenceEndpoint[2]==="documents"?state.competenceDocuments.filter(row=>`${row.code} ${row.title}`.toLowerCase().includes(q)).slice(offset,offset+limit):competenceSummary(state,parent,offset,limit);
+    } else if (path === `/internal-audits/audits/${auditA}/readiness` || path === `/internal-audits/audits/${auditB}/readiness`) {
+      const parent = state.audits.find(row => path.includes(row.id));
+      if (!parent) return route.fulfill({ status: 404, json: {} });
+      body = { audit_id: parent.id, unit_id: parent.unit_id, audit_version: parent.row_version,
+        actor_user_id: actorId, latest_receipt: null, current_assessments: null,
+        blockers: ["competence"], can_record: false };
     } else if (independenceEndpoint) {
       const parent=state.audits.find(row=>row.id===independenceEndpoint[1]);if(!parent)return route.fulfill({status:404,json:{detail:"Missing parent"}});body=independenceEndpoint[2]?state.reviews.filter(row=>row.audit_id===parent.id).sort((a,b)=>b.review_version-a.review_version).slice(offset,offset+limit):independenceSummary(state,parent);
     } else if (agendaEndpoint) {

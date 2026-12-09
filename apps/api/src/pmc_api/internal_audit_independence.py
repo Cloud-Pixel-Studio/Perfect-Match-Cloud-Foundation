@@ -312,8 +312,8 @@ def get_independence(audit_id: UUID, db: DB, authenticated: Authenticated) -> In
             label="Execution workflow",
             status="blocked",
             detail=(
-                "The ready/start commands and evidence workflow are not implemented. This "
-                "diagnostic cannot authorize execution."
+                "Readiness confirmation records the prepared plan. Starting the audit and "
+                "recording its execution evidence require a separate workflow."
             ),
         ),
     ]
