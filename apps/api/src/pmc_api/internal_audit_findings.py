@@ -144,7 +144,7 @@ def list_findings(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> FindingPage:
-    actor, parent = _scope(audit_id, db, authenticated)
+    actor, parent = _scope(audit_id, db, authenticated, historical=True)
     assigned = _assigned_auditor(db, parent, item_id)
     params = _params(parent, item_id)
     current = db.execute(
@@ -172,9 +172,13 @@ ORDER BY f.recorded_at DESC,f.id DESC LIMIT :limit OFFSET :offset
         .mappings()
         .all()
     )
-    can_write = assigned == actor.user_id and bool(
-        db.scalar(
-            text("SELECT qms_has_capability('audits.execute',:unit)"), {"unit": parent.unit_id}
+    can_write = (
+        parent.state == "in_progress"
+        and assigned == actor.user_id
+        and bool(
+            db.scalar(
+                text("SELECT qms_has_capability('audits.execute',:unit)"), {"unit": parent.unit_id}
+            )
         )
     )
     return FindingPage(
@@ -390,7 +394,7 @@ def finding_ncr_processes(
     authenticated: Authenticated,
     q: Annotated[str, Query(max_length=160)] = "",
 ) -> NCRProcessOptions:
-    _, parent = _scope(audit_id, db, authenticated)
+    _, parent = _scope(audit_id, db, authenticated, historical=True)
     _require_ncr_intake(db, parent.unit_id)
     finding = _finding(db, parent, item_id, finding_id)
     if finding is None:
@@ -432,7 +436,7 @@ def create_finding_ncr(
     authenticated: Authenticated,
 ) -> LinkedNCR:
     try:
-        actor, parent = _scope(audit_id, db, authenticated)
+        actor, parent = _scope(audit_id, db, authenticated, historical=True)
         _require_ncr_intake(db, parent.unit_id)
         _lock_activity(db, item_id)
         require_capability(db, "audits.read", parent.unit_id)

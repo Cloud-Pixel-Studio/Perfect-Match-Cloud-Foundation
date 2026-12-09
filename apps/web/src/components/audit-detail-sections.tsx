@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardCheck, ClipboardList, ShieldCheck, UsersRound } from "lucide-react";
+import { ClipboardCheck, ClipboardList, FileCheck2, ShieldCheck, UsersRound } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 const sections = [
@@ -8,27 +8,30 @@ const sections = [
   { id: "people", label: "People & schedule", icon: UsersRound },
   { id: "readiness", label: "Readiness", icon: ShieldCheck },
   { id: "execution", label: "Execution", icon: ClipboardCheck },
+  { id: "report", label: "Report", icon: FileCheck2 },
 ] as const;
 
 type Section = (typeof sections)[number]["id"];
 
 /** Keep editors mounted: section navigation must never discard a draft. */
-export function AuditDetailSections({ scope, people, readiness, execution, disabled }: {
-  scope: ReactNode; people: ReactNode; readiness: ReactNode; execution?: ReactNode; disabled: boolean;
+export function AuditDetailSections({ scope, people, readiness, execution, report, disabled }: {
+  scope: ReactNode; people: ReactNode; readiness: ReactNode; execution?: ReactNode; report?: ReactNode; disabled: boolean;
 }) {
   const [active, setActive] = useState<Section>("scope");
   const [openedExecution, setOpenedExecution] = useState(false);
+  const [openedReport, setOpenedReport] = useState(false);
   const prefix = useId();
-  const visible = execution ? sections : sections.filter(item => item.id !== "execution");
-  const current = active === "execution" && !execution ? "readiness" : active;
-  const content = { scope, people, readiness, execution: openedExecution ? execution : null };
+  const visible = sections.filter(item => (item.id !== "execution" || execution) && (item.id !== "report" || report));
+  const current = visible.some(item => item.id === active) ? active : "readiness";
+  const content = { scope, people, readiness, execution: openedExecution ? execution : null, report: openedReport ? report : null };
   function select(id: Section) {
     setActive(id);
     if (id === "execution") setOpenedExecution(true);
+    if (id === "report") setOpenedReport(true);
   }
 
   return <div className="ia-detail-sections">
-    <div className={execution ? "ia-detail-navigation ia-detail-navigation-execution" : "ia-detail-navigation"} role="tablist" aria-label="Audit detail sections">
+    <div className="ia-detail-navigation" data-tab-count={visible.length} role="tablist" aria-label="Audit detail sections">
       {visible.map(({ id, label, icon: Icon }, index) => <button
         key={id} type="button" role="tab" id={`${prefix}-${id}-tab`}
         aria-controls={`${prefix}-${id}-panel`} aria-selected={current === id}

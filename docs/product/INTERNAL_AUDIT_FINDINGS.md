@@ -33,7 +33,8 @@ mismos datos recupera la operación original.
 Un hallazgo de tipo no conformidad puede originar una NCR desde el mismo panel.
 La ficha de la NCR permite continuar hacia CAPA. Véase la
 [guía de no conformidades originadas en auditoría](INTERNAL_AUDIT_NCR.md).
-Quedan pendientes el informe y el cierre de la auditoría.
+El [informe y cierre](INTERNAL_AUDIT_REPORT.md) conserva las referencias del
+hallazgo y su resultado en la versión enviada a revisión.
 
 ## Capturas sintéticas
 

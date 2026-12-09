@@ -76,12 +76,13 @@ class ExecutionPage(BaseModel):
 
 
 def _scope(
-    audit_id: UUID, db: Session, authenticated: Authenticated
+    audit_id: UUID, db: Session, authenticated: Authenticated, *, historical: bool = False
 ) -> tuple[OrganizationActor, QMSInternalAudit]:
     actor = actor_context(db, authenticated)
     parent = _audit(db, actor, audit_id)
     require_capability(db, "documents.read", parent.unit_id)
-    if parent.state != "in_progress" or parent.start_readiness_id is None:
+    states = {"in_progress", "reporting", "completed"} if historical else {"in_progress"}
+    if parent.state not in states or parent.start_readiness_id is None:
         raise HTTPException(409, "audit execution requires a started audit")
     return actor, parent
 
@@ -94,12 +95,12 @@ def list_execution(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> ExecutionPage:
-    actor, parent = _scope(audit_id, db, authenticated)
+    actor, parent = _scope(audit_id, db, authenticated, historical=True)
     rows = (
         db.execute(
             text("""
 SELECT a.id,a.sequence,a.title,t.display_name_snapshot AS auditor_name,
- t.user_id=:actor AND t.status='active' AND t.team_role='auditor'
+ :writable AND t.user_id=:actor AND t.status='active' AND t.team_role='auditor'
   AND qms_has_capability('audits.execute',a.unit_id) AS can_record,
  CASE WHEN latest.id IS NULL THEN NULL ELSE row_to_json(latest) END AS latest
 FROM qms_audit_agenda_items a
@@ -118,6 +119,7 @@ ORDER BY a.starts_at,a.sequence,a.id LIMIT :limit OFFSET :offset
                 "unit": parent.unit_id,
                 "tenant": parent.tenant_id,
                 "actor": actor.user_id,
+                "writable": parent.state == "in_progress",
                 "limit": limit + 1,
                 "offset": offset,
             },
@@ -160,7 +162,7 @@ def list_results(
     limit: Annotated[int, Query(ge=1, le=51)] = 21,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> list[ActivityResult]:
-    _, parent = _scope(audit_id, db, authenticated)
+    _, parent = _scope(audit_id, db, authenticated, historical=True)
     _assigned_auditor(db, parent, item_id)
     rows = db.execute(
         text("""
